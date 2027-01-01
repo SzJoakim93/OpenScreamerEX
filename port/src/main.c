@@ -3171,9 +3171,9 @@ static void cars_load(const char *gfxdir)
  * The object is built like Screamer's: MV_mauto, fauto, rauto, four tyres, four hubs.
  */
 #define S2_CARS 4
-static mesh     g_s2_car[S2_CARS];
-static car_pose g_s2_pose[S2_CARS];
-static scene_object *g_s2_obj[S2_CARS];
+static mesh     g_s2_car[S2_MAX_CARS];
+static car_pose g_s2_pose[S2_MAX_CARS];
+static scene_object *g_s2_obj[S2_MAX_CARS];
 static int      g_s2_on;                 /* the game's own race routines are running (s2_hooks.c) */
 /*
  * HOW FAR A CAR'S REFLECTIONS HAVE SLID (0xb0040, every time the engine draws the object): its
@@ -3183,7 +3183,7 @@ static int      g_s2_on;                 /* the game's own race routines are run
  * (127 + 127 r - it).  Screamer 1's engine does the same; the port's Screamer 1 slides by the
  * distance driven alone (env_scroll), as before.
  */
-static struct { float sum[2], last[3]; int have; } g_s2_slide[S2_CARS];
+static struct { float sum[2], last[3]; int have; } g_s2_slide[S2_MAX_CARS];
 static void s2_env_slide(const camera *cam)
 {
     if (!g_s2_on) return;
@@ -3191,7 +3191,7 @@ static void s2_env_slide(const camera *cam)
     const float cyw = cosf(cam->yaw), syw = sinf(cam->yaw), cp = cosf(cam->pitch), sp = sinf(cam->pitch);
     const float rx = syw, ry = -cyw;                            /* the camera's right and up, as draw_object's */
     const float ux = -cyw * sp, uy = -syw * sp, uz = cp;
-    for (int i = 0; i < g_s2_on && i < S2_CARS; i++) {
+    for (int i = 0; i < g_s2_on && i < S2_MAX_CARS; i++) {
         const scene_object *o = g_s2_obj[i];
         if (!o) continue;
         const float at[3] = { o->x, o->y, o->z };
@@ -3211,7 +3211,7 @@ static void s2_race_read(void);
 
 /* the race: four cars, one of each team, the player's (car 0; OS_CAR=0..4 its model) last
    on the grid as the game puts it; the others drive themselves */
-static scene_object *g_s2_shadow[S2_CARS];
+static scene_object *g_s2_shadow[S2_MAX_CARS];
 static scene_object *shadow_new(void);
 static int g_s2_mirror_on, g_s2_mirror_frame_ok = -1;      /* the mirror: on (R, OS_S2MIRROR); its frame's picture read */
 /* (the mirror's camera after the game's last two frames, and how far between them the
@@ -3272,9 +3272,11 @@ static void s2_puffs_show(float t)
     const int n = g_s2_npuff ? s2_puffs(p, g_s2_npuff) : 0;
     g_dbg_quad = getenv("OS_S2PUFFQUAD") != NULL;
     if (getenv("OS_S2PUFFLOG")) {                              /* a test: the puffs that are on, by car */
-        int by[S2_CARS] = { 0 };
-        for (int i = 0; i < n; i++) if (p[i].car >= 0 && p[i].car < S2_CARS) by[p[i].car]++;
-        printf("puffs on: %d (by car: %d %d %d %d)", n, by[0], by[1], by[2], by[3]);
+        int by[S2_MAX_CARS] = { 0 };
+        for (int i = 0; i < n; i++) if (p[i].car >= 0 && p[i].car < S2_MAX_CARS) by[p[i].car]++;
+        printf("puffs on: %d (by car:", n);
+        for (int i = 0; i < g_s2_on; i++) printf(" %d", by[i]);
+        printf(")");
         for (int i = 0; i < n; i++) if (p[i].car == 0) { printf("; the player's first: kind %d at %d %d height %d, part %d; the car at %.0f %.0f", p[i].kind, p[i].x, p[i].y, p[i].height, p[i].phase, g_s2_obj[0] ? g_s2_obj[0]->x : 0.0f, g_s2_obj[0] ? g_s2_obj[0]->y : 0.0f); break; }
         printf("\n");
         for (int i = 0; i < n; i++) if (p[i].carried) printf("   carried puff of car %d, kind %d: from the car %d %d %d, part %d\n", p[i].car, p[i].kind, p[i].x, p[i].height, p[i].y, p[i].phase);
@@ -3287,7 +3289,7 @@ static void s2_puffs_show(float t)
         /* (the car is drawn between two of the game's frames: a puff carried with it goes
            where the car is DRAWN, or it would run a frame ahead of it -- up to 900 units at
            100 mph, onto the car's tail and half the size) */
-        if (p[i].carried && p[i].car >= 0 && p[i].car < S2_CARS && g_s2_obj[p[i].car]) {
+        if (p[i].carried && p[i].car >= 0 && p[i].car < S2_MAX_CARS && g_s2_obj[p[i].car]) {
             const scene_object *c = g_s2_obj[p[i].car];
             o->x += c->x; o->y += c->y; o->z += c->z;
         }
@@ -3359,7 +3361,7 @@ static void s2_puffs_show(float t)
         o->m = &g_s2_smoke[atoi(getenv("OS_S2PUFFTEST")) == 2];
         o->x = g_s2_obj[0]->x; o->y = g_s2_obj[0]->y; o->z = g_s2_obj[0]->z + 400.0f; o->phase = 30000;
         const int c = getenv("OS_S2PUFFCAR") ? atoi(getenv("OS_S2PUFFCAR")) : -1;
-        if (c >= 0 && c < S2_CARS && g_s2_obj[c] && g_s2_npuff >= 5)    /* ...or five where car n stands, as its own would */
+        if (c >= 0 && c < S2_MAX_CARS && g_s2_obj[c] && g_s2_npuff >= 5)    /* ...or five where car n stands, as its own would */
             for (int k = 0; k < 5; k++) {
                 o = g_s2_puff[g_s2_npuff - 1 - k];
                 o->m = &g_s2_smoke[atoi(getenv("OS_S2PUFFTEST")) == 2];
@@ -3417,13 +3419,14 @@ static int s2_race_begin(int track, const char *gfxdir)
     /* the cars as the menu gives them (0x339e7): the player's team (0 until there is a menu)
        and its car -- every team's choice starts as car 1 (0x32d53) -- and the others the
        next teams and the next cars round, of four */
-    int model[S2_CARS] = { 1, 2, 3, 0 };
+    int model[S2_MAX_CARS] = { 1, 2, 3, 0 };
     if (getenv("OS_CAR")) {
         model[0] = (atoi(getenv("OS_CAR")) % 5 + 5) % 5;
         for (int t = 1; t < S2_CARS; t++) model[t] = (model[0] + t) % 4;
     }
-    int n = getenv("OS_S2CARS") ? atoi(getenv("OS_S2CARS")) : S2_CARS;
-    if (n < 1 || n > S2_CARS) n = S2_CARS;
+    const int field = rally && !getenv("OS_RALLY_INTRO") ? S2_MAX_CARS : S2_CARS;
+    int n = getenv("OS_S2CARS") ? atoi(getenv("OS_S2CARS")) : field;
+    if (n < 1 || n > field) n = field;
     /* the kind of game (0x339e7): time attack is the player and the ghost, by day; a free
        run the player alone */
     if (rally) s2_mode = getenv("OS_RALLY_INTRO") ? (0x80 | 1) : rally_menu_time_attack() ? 4 : 1;
@@ -3433,7 +3436,7 @@ static int s2_race_begin(int track, const char *gfxdir)
     if (s2_mode == 8) n = 1;
     /* the player's team, and the others the next teams round (0x339e7); in the championship's
        fourth league every other car is its team's fifth */
-    int team[S2_CARS] = { 0, 1, 2, 3 };
+    int team[S2_MAX_CARS] = { 0, 1, 2, 3 };
     if (getenv("OS_TEAM")) for (int t = 0; t < S2_CARS; t++) team[t] = (atoi(getenv("OS_TEAM")) + t) & 3;
     if (s2_mode == 2) {
         n = S2_CARS;
@@ -3604,7 +3607,7 @@ static float s2_hz(void)
 static float s2_step(void) { return 1.1f / s2_hz(); }          /* the step of the game's routines */
 static float s2_every(void) { return 1.0f / s2_hz(); }         /* seconds between two frames */
 
-static s2_car_state    g_s2_was[S2_CARS], g_s2_is[S2_CARS];
+static s2_car_state    g_s2_was[S2_MAX_CARS], g_s2_is[S2_MAX_CARS];
 static s2_camera_state g_s2_cam_was, g_s2_cam_is;
 
 static void s2_race_read(void)
@@ -3671,7 +3674,7 @@ static float s2_angle_between(float a, float b, float t) { return a + s2_half_tu
    moving scenery).  For finding what something on the screen is. */
 static const char *s2_what(const scene_object *o, int *k)
 {
-    for (*k = 0; *k < S2_CARS; (*k)++) { if (o == g_s2_obj[*k]) return "car"; if (o == g_s2_shadow[*k]) return "car's shadow"; }
+    for (*k = 0; *k < S2_MAX_CARS; (*k)++) { if (o == g_s2_obj[*k]) return "car"; if (o == g_s2_shadow[*k]) return "car's shadow"; }
     for (*k = 0; *k < g_s2_npuff; (*k)++) if (o == g_s2_puff[*k]) return "smoke puff";
     for (*k = 0; *k < g_s2_nspark; (*k)++) if (o == g_s2_spark[*k]) return "spark";
     for (*k = 0; *k < g_s2_nobst; (*k)++) if (o == g_s2_obst[*k]) return "obstacle";
@@ -6152,8 +6155,22 @@ typedef struct { int32_t ox, oy, w, h, at, pal; } hud_sprite;
 static hud_sprite *g_spr;
 static int         g_nspr;
 static uint8_t    *g_spr_px;
-static uint16_t   *g_spr_pal;
+static uint8_t    *g_spr_pal;
+static uint8_t     g_font_pal[256];
 static int         g_spr_65k;
+
+/* Map Rally's RGB565 palettes once, before drawing any glyphs or sprites. */
+static int hud_palette(FILE *f, uint8_t *map)
+{
+    uint16_t colours[256];
+    if (fread(colours, 2, 256, f) != 256) return 0;
+    for (int i = 0; i < 256; i++) {
+        const unsigned p = colours[i];
+        const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+        map[i] = pal_near(((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31));
+    }
+    return 1;
+}
 static int16_t     g_implet[FB_MAXW * FB_MAXH], g_impres[FB_MAXW * FB_MAXH], g_cdfront[FB_MAXW * FB_MAXH];
 static int         g_have_cdfront;
 static int         g_have_implet, g_have_impres;
@@ -6194,13 +6211,7 @@ static void hud_load(void)
             }
             int32_t size = 0;
             if (n && fread(&size, 4, 1, f) == 1 && size > 0) {
-                if (g_spr_65k) {
-                    const long cur = ftell(f);
-                    if (fseek(f, 0, SEEK_END) == 0 && ftell(f) - cur >= (long)size + 512)
-                        fseek(f, cur + 512, SEEK_SET);
-                    else
-                        fseek(f, cur, SEEK_SET);
-                }
+                if (g_spr_65k && !hud_palette(f, g_font_pal)) n = 0;
                 g_font_px = malloc((size_t)size);
                 if (fread(g_font_px, 1, (size_t)size, f) == (size_t)size) g_nfont = n;
             }
@@ -6214,15 +6225,16 @@ static void hud_load(void)
             if (fread(h, 4, 3, f) == 3 && h[0] > 0 && h[0] < 1024 &&
                 h[1] > 0 && h[1] < 1024 && h[2] > 0) {
                 g_spr = malloc(sizeof *g_spr * (size_t)h[0]);
-                g_spr_pal = malloc((size_t)h[1] * 512);
+                g_spr_pal = malloc((size_t)h[1] * 256);
                 g_spr_px = malloc((size_t)h[2]);
                 int ok = g_spr && g_spr_pal && g_spr_px;
                 for (int i = 0; ok && i < h[0]; i++) {
                     int32_t r[6];
                     if (fread(r, 4, 6, f) != 6) { ok = 0; break; }
+                    if (r[5] < 0 || r[5] >= h[1]) { ok = 0; break; }
                     g_spr[i] = (hud_sprite){ r[0], r[1], r[2], r[3], r[4], r[5] };
                 }
-                if (ok && fread(g_spr_pal, 1, (size_t)h[1] * 512, f) != (size_t)h[1] * 512) ok = 0;
+                for (int i = 0; ok && i < h[1]; i++) ok = hud_palette(f, g_spr_pal + 256 * i);
                 if (ok && fread(g_spr_px, 1, (size_t)h[2], f) != (size_t)h[2]) ok = 0;
                 if (ok) g_nspr = h[0];
             }
@@ -6312,7 +6324,8 @@ static int hud_text(int x, int y, const char *str, int font, int colour, int dra
                         int above = px[(r - 1) * bw + c / 2];
                         if ((c & 1) ? (above & 15) : (above >> 4)) continue;
                     }
-                    hud_put(gx + c, y + r, colour * 16 + shade);
+                    const int idx = colour * 16 + shade;
+                    hud_put(gx + c, y + r, g_spr_65k ? g_font_pal[idx] : idx);
                 }
         }
         x += fixed ? cell : g_hud_space != NO_SPACE ? w + g_hud_space * s_ : w + s_ + gap;
@@ -6343,14 +6356,7 @@ static void hud_sprite_px(int x, int y, int n)
         const int odd = g_yd == 2 && (yy & 1) && r > 0;        /* (as in hud_text) */
         for (int c = c0; c < c1; c++) {
             const uint8_t v = from[c];
-                if (g_spr_65k) {
-                    if (!v || (odd && above[c])) continue;
-                    const uint16_t p = g_spr_pal[sp->pal * 256 + v];
-                    const uint32_t rgb = ((((p >> 11) << 3) | (p >> 13)) << 16) |
-                                          (((((p >> 5) & 63) << 2) | ((p >> 9) & 3)) << 8) |
-                                          (((p & 31) << 3) | ((p >> 2) & 7));
-                    to[c] = pal_near(rgb);
-                } else if (v && !(odd && above[c])) to[c] = v;
+            if (v && !(odd && above[c])) to[c] = g_spr_65k ? g_spr_pal[sp->pal * 256 + v] : v;
         }
     }
 }
@@ -6645,6 +6651,11 @@ static void s2_hud_load(void)
         g_spr_file = "build/dec/GAME2/GAMEL.SPR";
         g_spr_65k = 1;
         hud_load();
+        /* Orange captions and the dimmed version of the pause font. */
+        memcpy(g_font_pal + 9 * 16, g_font_pal + 3 * 16, 16);
+        g_font_pal[9 * 16 + 1] = g_font_pal[3 * 16 + 3];
+        s2_dark_make();
+        for (int i = 0; i < 16; i++) g_font_pal[10 * 16 + i] = g_s2_dark[0][g_font_pal[i]];
         return;
     }
     g_fnt_file = "build/dec/GAME1/GAMEL.FNT";
@@ -6718,6 +6729,7 @@ static void s2_sprite_centred(int y, int n)              /* 0x333c1 */
 static void s2_race_again(void)
 {
     char dir[64], num[16];
+    if (os_game() == 3 && s2_player_done()) s2_records_enter();
     snprintf(dir, sizeof dir, "build/dec/MAP%d", g_s2_track);
     snprintf(num, sizeof num, "%d", g_s2_track);
     os_go(3, dir, num);
@@ -7058,6 +7070,12 @@ static void s2_pause_open(void)
 {
     char f[600];
     memset(&g_s2_pz, 0, sizeof g_s2_pz);
+    if (os_game() == 3) {
+        g_s2_pz.track = snd_cd_track();
+        for (int i = 0; i < 4; i++) g_s2_pz.item[g_s2_pz.n++] = i;
+        g_s2_pz.on = 1;
+        return;
+    }
     g_s2_pz.first = 2; g_s2_pz.last = 0;
     for (int t = 2; t < 100 && cd_audio_find(t, f, sizeof f); t++) g_s2_pz.last = t;      /* (the disc's audio tracks: the files there are) */
     const int has[4] = { 1, !(s2_mode & 2), g_s2_pz.last >= 2, 1 };
@@ -7071,8 +7089,75 @@ static void s2_pause_line(int x0, int y0, int y1, int colour)
         for (int x = x0 * g_s; x < x0 * g_s + g_s && x < FB_W; x++) fb[y * FB_W + x] = (uint8_t)colour;
 }
 
+static void rally_pause_draw(void)
+{
+    static const char *const choices[] = { "RESUME", "RESTART", "CD PLAYER", "EXIT" };
+    g_oy = 0;
+    s2_dark_box(0, 0, 320, FB_H / SY);
+    LAY_MID();
+    if (!g_s2_pz.cd) {
+        s2_dark_box(80, 50, 160, 100);
+        for (int i = 0; i < 4; i++)
+            s2_text_centred(57 + i * 22, choices[i], 0, i == g_s2_pz.sel ? 0 : 10, 1);
+    } else {
+        char row[40];
+        s2_dark_box(28, 35, 264, 134);
+        s2_text_centred(39, "CD PLAYER", 0, 0, 1);
+        for (int i = 0; i < 4; i++) {
+            if (i == 0) {
+                if (g_s2_pz.track) snprintf(row, sizeof row, "TRACK   %02d", g_s2_pz.track);
+                else snprintf(row, sizeof row, "TRACK   OFF");
+            } else if (i < 3) {
+                const int pct = (s2_volume(i - 1) * 100 + 16383) / 32767;
+                snprintf(row, sizeof row, "%s   %d%%", i == 1 ? "MUSIC" : "SOUND", pct);
+            } else snprintf(row, sizeof row, "BACK");
+            const int y = 66 + i * 21, selected = i == g_s2_pz.cd_sel;
+            s2_text_centred(y, row, 0, selected ? 0 : 10, 1);
+            if (selected && i < 3) {
+                s2_text(52, y, "<", 0, 0, 0);
+                s2_text(256, y, ">", 0, 0, 0);
+            }
+        }
+        s2_text_centred(154, "LEFT AND RIGHT TO CHANGE", 3, 0, 0);
+    }
+    LAY_TOP();
+}
+
+static void rally_cd_key(SDL_Keycode k)
+{
+    const int enter = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+    const int sel = g_s2_pz.cd_sel;
+    if (k == SDLK_ESCAPE || (enter && sel == 3)) g_s2_pz.cd = 0;
+    else if (k == SDLK_UP || k == SDLK_DOWN) g_s2_pz.cd_sel = (sel + (k == SDLK_UP ? 3 : 1)) % 4;
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT || (enter && sel == 0)) {
+        const int dir = k == SDLK_LEFT ? -1 : 1;
+        if (sel == 0) {
+            /* Rally discs can start at 01. Skip gaps in a local collection. */
+            char file[600];
+            int t = g_s2_pz.track;
+            if (!t && dir < 0) t = 1;
+            for (int i = 0; i < 99; i++) {
+                t = (t + dir + 98) % 99 + 1;
+                if (!cd_audio_find(t, file, sizeof file)) continue;
+                if (snd_cd(t, 1)) g_s2_pz.track = t;
+                break;
+            }
+        } else if (sel < 3) {
+            const int channel = sel - 1;
+            int pct = (s2_volume(channel) * 100 + 16383) / 32767 + 5 * dir;
+            s2_volume_set(channel, (pct * 32767 + 50) / 100);
+            if (!channel) snd_cd_volume((float)s2_volume(0) / 32767.0f);
+        }
+    }
+}
+
 static void s2_pause_draw(float dt)
 {
+    if (os_game() == 3) {
+        s2_sound_pause(dt, 1);
+        rally_pause_draw();
+        return;
+    }
     static const int button[7][3] = { { 59, 15, 11 }, { 83, 16, 12 }, { 113, 17, 13 }, { 137, 18, 14 }, { 167, 22, 20 }, { 167, 23, 21 }, { 217, 25, 24 } };
     static const char *name[2] = { "CD", "FX" };
     static const int bar[4] = { 66, 33, 12, 12 };
@@ -7124,6 +7209,10 @@ static void s2_pause_close(int pick)
 /* a key on the pause screen: 1 = the race is to end (EXIT) */
 static int s2_pause_key(SDL_Keycode k)
 {
+    if (os_game() == 3) {
+        if (k == SDLK_p) k = SDLK_PAUSE;
+        if (g_s2_pz.cd && k != SDLK_PAUSE) { rally_cd_key(k); return 0; }
+    }
     if (k == SDLK_PAUSE) { g_s2_pz.cd = 0; s2_pause_close(0); return 0; }      /* (START: resume, wherever the cursor is) */
     if (g_s2_pz.cd) {
         if (k == SDLK_ESCAPE) { g_s2_pz.cd = 0; s2_pause_close(0); return 0; }
@@ -7168,45 +7257,68 @@ static void rally_hud_bar(int x, int y, int w, int h, uint8_t colour)
         dash_line(x * g_s, row, (x + w) * g_s - 1, row, colour);
 }
 
-static void rally_hud_load(void)
+static void s2_leader_marker(int leader, int sprite)
 {
-    static int loaded;
-    if (loaded || (g_spr_65k && g_nfont && g_nspr)) return;
-    loaded = 1;
-    g_fnt_file = "build/dec/GAME2/GAMEL.FNT";
-    g_spr_file = "build/dec/GAME2/GAMEL.SPR";
-    g_spr_65k = 1;
-    hud_load();
+    /*
+     * "1ST" OVER THE LEADING CAR (0x4962c, called after the scene is drawn and before the
+     * race screen, in every view): for the car that is first, when it is not the player's
+     * (mode bit 1 set, bits 0x30 clear), the point 500 above its place is put through the
+     * camera (0x492d1) and sprite 0x26 drawn 10 to the left of it and 12 above -- no further
+     * than 20000 away, and within the scene's rows.  (The game's own sum divides by the depth
+     * + 128; the port uses its own lens, so that the mark sits over the car as drawn.)
+     */
+    if (leader >= 0 && leader < g_s2_on && g_s2_obj[leader]) {
+        const scene_object *o = g_s2_obj[leader];
+        const float w[3] = { o->x, o->y, o->z + 500.0f };
+        vtx v;
+        to_view(w, &v);
+        if (v.z > 1.0f && v.z <= 20000.0f) {
+            const float f = g_focal_x / (float)g_s;
+            const int lx = (int)(160.0f + v.x * f / v.z) - 10, ly = (int)(g_cy / (float)SY - v.y * f / v.z) - 12;
+            if (lx > -20 && lx < 320 && ly > -16 && ly < g_vh / SY) { LAY_TOP(); hud_sprite_draw(lx, ly, sprite); }
+        }
+    }
+    LAY_TOP();
 }
 
 static void rally_place_meter(const s2_hud_state *h)
 {
-    static const uint32_t colours[S2_CARS] = { 0xff6666, 0x66ccff, 0xffcc44, 0x66dd88 };
-    const int player = s2_player();
-    int marker_x[S2_CARS], marker_row[S2_CARS], count = 0;
-
-    s2_dark_box(116, 8, 88, 30);
-    rally_hud_bar(120, 17, 81, 1, pal_near(0xa0a0a0));
-    rally_hud_bar(159, 11, 3, 6, pal_near(0xffffff));
-    for (int i = 0; i < h->ncars && i < S2_CARS; i++) {
-        if (i == player) continue;
-        const int x = 160 - (int)roundf(h->ahead[i] * 38.0f);
-        const uint8_t colour = pal_near(colours[i]);
-        int row = 0;
-        /* Keep nearby triangles visible while retaining their position on the meter. */
-        for (int j = 0; j < count; j++)
-            if (abs(x - marker_x[j]) < 5 && row <= marker_row[j]) row = marker_row[j] + 1;
-        marker_x[count] = x;
-        marker_row[count++] = row;
-        for (int half = 0; half < 3; half++)
-            rally_hud_bar(x - half, 19 + row * 4 + half, half * 2 + 1, 1, colour);
+    s2_dark_box(108, 6, 104, 7);
+    hud_sprite_draw(108, 3, 33);
+    for (int i = 0; i < h->ncars; i++) {
+        if (i == s2_player()) continue;
+        const int x = 160 - (int)roundf(h->ahead[i] * 49.0f);
+        hud_sprite_draw(x - 3, 5, 4);
     }
+    rally_hud_bar(159, 6, 1, 7, pal_near(0));
+    rally_hud_bar(160, 6, 1, 7, pal_near(0xffffff));
 }
 
-static void rally_hud_draw(int paused)
+static void rally_dial(const s2_hud_state *h)
+{
+    char digits[16];
+    LAY_BOT();
+    hud_sprite_draw(238, 132, 22);
+    const float rpm = fminf(1.0f, fmaxf(0.0f, h->revs));
+    dash_needle(271, 168, 30, rpm * 3.93f - 0.36f, pal_near(0x1020df));
+    const int gas = (int)roundf(h->throttle * 39.0f);
+    if (gas > 0) rally_hud_bar(266, 174, gas, 2, pal_near(0x50c068));
+    snprintf(digits, sizeof digits, "%03d", (int)(fabsf(h->speed) * 1.513f / 1.6f));
+    s2_text(267, 177, digits, 2, 2, 1);
+    snprintf(digits, sizeof digits, "%d", h->gear);
+    s2_text(299, 177, digits, 2, 2, 0);
+}
+
+static void rally_time(int x, int y, const char *caption, const char *time)
+{
+    s2_text(x, y, caption, 3, 9, 0);
+    s2_text(x, y + 8, time, 3, 0, -1);
+}
+
+static void rally_hud_draw(void)
 {
     s2_hud_state h;
-    char text[64], time[24];
+    char text[24];
     s2_hud(&h);
     if (h.view == 6) {
         g_s2_dial_speed = h.speed * 1.513f;
@@ -7214,38 +7326,40 @@ static void rally_hud_draw(int paused)
         LAY_BOT();
         s2_dash_draw(&h);
     }
-    LAY_TOP();
-    rally_hud_load();
-    snprintf(text, sizeof text, "LAP %d OF %d", h.lap, h.laps);
-    hud_text(14, 11, text, 3, 1, 1);
-    s2_clock(time, sizeof time, h.this_lap);
-    hud_text(14, 21, "THIS LAP", 3, 1, 1);
-    hud_text(64, 21, time, 3, 1, 1);
-    hud_text(14, 31, "BEST LAP", 3, 1, 1);
-    hud_text(64, 31, h.best_lap + 1, 3, 1, 1);
-    s2_clock(time, sizeof time, h.total);
-    hud_text(14, 41, "TOTAL", 3, 1, 1);
-    hud_text(64, 41, time, 3, 1, 1);
-    if (s2_mode == 4) snprintf(text, sizeof text, "TIME ATTACK");
-    else snprintf(text, sizeof text, "POSITION %d OF %d", h.position, h.ncars);
-    hud_text(214, 11, text, 3, 1, 1);
-    snprintf(text, sizeof text, "%d KM/H   GEAR %d", (int)(h.speed * 1.513f), h.gear);
-    hud_text(214, 21, text, 3, 1, 1);
-    const int rev_width = (int)(92.0f * fminf(1.0f, fmaxf(0.0f, h.revs)));
-    rally_hud_bar(214, 34, 92, 3, pal_near(0x505050));
-    if (rev_width > 0) rally_hud_bar(214, 34, rev_width, 3, pal_near(0xffcc44));
+    rally_dial(&h);
 
-    if (s2_mode != 4 && h.ncars > 1 && !h.finished) rally_place_meter(&h);
+    s2_leader_marker(h.leader, 34);
+    s2_text(8, 2, "LAP", 3, 9, 0);
+    snprintf(text, sizeof text, "%d", h.lap);
+    int x = 8 + s2_text(8, 11, text, 1, 1, 0);
+    /* The large number font stores its slash immediately after digit 9. */
+    x += s2_text(x, 11, ":", 1, 1, 0);
+    snprintf(text, sizeof text, "%d", h.laps);
+    s2_text(x - 2, 20, text, 4, 1, 0);
+    text[0] = 1;    /* fixed-width clock digits, like the stored best times */
+    s2_clock(text + 1, sizeof text - 1, h.this_lap);
+    rally_time(8, 56, "THIS LAP", text);
+    s2_clock(text + 1, sizeof text - 1, h.total);
+    rally_time(8, 72, "TOTAL", text);
 
-    const char *message = paused ? "PAUSED" : h.finished ? "FINISHED" :
-                          h.clock < 3.0f ? text : h.clock < 4.0f ? "GO" :
-                          h.wrong_way ? "WRONG WAY" : NULL;
-    if (h.clock < 3.0f) snprintf(text, sizeof text, "%d", 3 - (int)h.clock);
-    if (message) {
-        s2_dark_box(84, 76, 152, 40);
-        hud_text_centred(82, message, 0, 1);
-        if (h.finished) hud_text_centred(103, "ENTER  RACE AGAIN     ESC  EXIT", 3, 1);
+    const char *label = s2_mode == 4 ? "TIME ATTACK" : "POSITION";
+    s2_text(312 - s2_text_wide(label, 3, 0), 2, label, 3, 9, 0);
+    if (s2_mode != 4) {
+        snprintf(text, sizeof text, "%d", h.position);
+        s2_text(294 - s2_text_wide(text, 1, 0) / 2, 11, text, 1, 1, 0);
+        if (h.ncars > 1) rally_place_meter(&h);
     }
+    rally_time(270, 56, "BEST LAP", h.best_lap);
+    rally_time(270, 72, "BEST TOTAL", h.best_total);
+
+    LAY_MID();
+    if (h.finished) {
+        s2_dark_box(84, 76, 152, 40);
+        s2_text_centred(82, "FINISHED", 0, 0, 1);
+        s2_text_centred(103, rally_menu_car() >= 0 ? "ENTER TO CONTINUE" : "ENTER  RACE AGAIN     ESC  EXIT", 3, 0, -1);
+    } else if (h.clock < 4.0f) s2_sprite_centred(60, 47 + (int)h.clock);
+    else if (h.wrong_way) s2_text_centred(80, "WRONG WAY", 0, 0, 1);
+    LAY_TOP();
 }
 
 static void s2_hud_draw(float dt)
@@ -7255,26 +7369,7 @@ static void s2_hud_draw(float dt)
     if (!g_nfont || !g_nspr) return;
     s2_hud(&h);
     if (getenv("OS_S2ENDTEST")) { h.finished = 1; g_s2_end_t = (float)atof(getenv("OS_S2ENDTEST")); }   /* a test: the end's screen, so many seconds in */
-    /*
-     * "1ST" OVER THE LEADING CAR (0x4962c, called after the scene is drawn and before the
-     * race screen, in every view): for the car that is first, when it is not the player's
-     * (mode bit 1 set, bits 0x30 clear), the point 500 above its place is put through the
-     * camera (0x492d1) and sprite 0x26 drawn 10 to the left of it and 12 above -- no further
-     * than 20000 away, and within the scene's rows.  (The game's own sum divides by the depth
-     * + 128; the port uses its own lens, so that the mark sits over the car as drawn.)
-     */
-    if (h.leader >= 0 && h.leader < S2_CARS && g_s2_obj[h.leader]) {
-        const scene_object *o = g_s2_obj[h.leader];
-        const float w[3] = { o->x, o->y, o->z + 500.0f };
-        vtx v;
-        to_view(w, &v);
-        if (v.z > 1.0f && v.z <= 20000.0f) {
-            const float f = g_focal_x / (float)g_s;
-            const int lx = (int)(160.0f + v.x * f / v.z) - 10, ly = (int)(g_cy / (float)SY - v.y * f / v.z) - 12;
-            if (lx > -20 && lx < 320 && ly > -16 && ly < g_vh / SY) { LAY_TOP(); hud_sprite_draw(lx, ly, 0x26); }
-        }
-    }
-    LAY_TOP();
+    s2_leader_marker(h.leader, 0x26);
     /* the instrument (0x46b76): the dial, the speed, the gear, the rev needle -- both eased
        by table entry 0x32, 0.75 to the power of fiftieths of a second */
     {
@@ -11774,8 +11869,8 @@ static int session(int argc, char **argv)
     if (g_scene && os_game() != 1 && getenv("OS_S2PHYS")) {
         /* a test of the game's own car routines: a car on the grid, the accelerator down
            (OS_S2KEYS: letters A B L R), OS_S2PHYS frames of s2_step() (OS_S2STEP=<seconds> another); a line every 25 */
-        int team[4] = { 0, 1, 2, 3 };
-        int model[4] = { 1, 2, 3, 0 };
+        int team[S2_MAX_CARS] = { 0, 1, 2, 3 };
+        int model[S2_MAX_CARS] = { 1, 2, 3, 0 };
         if (getenv("OS_CAR")) { model[0] = (atoi(getenv("OS_CAR")) % 5 + 5) % 5; for (int t = 1; t < 4; t++) model[t] = (model[0] + t) % 4; }
         const char *keys = getenv("OS_S2KEYS") ? getenv("OS_S2KEYS") : "A";
         const int frames = atoi(getenv("OS_S2PHYS"));
@@ -11783,9 +11878,9 @@ static int session(int argc, char **argv)
         if (getenv("OS_DIFF")) s2_level = atoi(getenv("OS_DIFF")) < 0 ? 0 : atoi(getenv("OS_DIFF")) > 2 ? 2 : atoi(getenv("OS_DIFF"));   /* 0 pro, 1 normal, 2 rookie (the port starts in rookie) */
         if (rally) {
             const int selected = getenv("OS_CAR") ? model[0] : 0;
-            for (int i = 0; i < 4; i++) { team[i] = 0; model[i] = (selected + i) % 5; }
+            for (int i = 0; i < S2_MAX_CARS; i++) { team[i] = 0; model[i] = (selected + i) % 5; }
         }
-        if (ncars < 1 || ncars > S2_CARS || !s2_race_start(track, g_s2_cond, ncars, team, model)) {
+        if (ncars < 1 || !s2_race_start(track, g_s2_cond, ncars, team, model)) {
             fprintf(stderr, "Could not start the race simulation\n");
             return 1;
         }
@@ -12225,7 +12320,7 @@ static int session(int argc, char **argv)
                     s2_attract_draw(1.0f / 25.0f);
                 }
             }
-            else if (rally) rally_hud_draw(0);
+            else if (rally) rally_hud_draw();
             else s2_hud_draw(10.0f);                  /* (long enough for the dial to have settled) */
         }
         if (getenv("OS_INSPECT")) describe_under_crosshair();
@@ -12243,9 +12338,9 @@ static int session(int argc, char **argv)
         printf("\nSCREAMER RALLY\n"
                "  %s / %s   accelerate / brake      %s / %s   steer\n"
                "  %s / %s   gear up / down (manual cars); A / Z too\n"
-               "  C / F1-F4   camera     M / R   mirror     P / Pause   pause     Esc   exit\n"
+               "  C / F1-F4   camera     M / R   mirror     Esc / P / Pause   pause menu\n"
                "  Controller   stick or d-pad, triggers or A / B, shoulders to shift,\n"
-               "               Y for camera, START to pause, BACK to exit\n",
+               "               Y for camera, START to pause or resume\n",
                controls_key_name(0), controls_key_name(1), controls_key_name(2), controls_key_name(3),
                controls_key_name(4), controls_key_name(5));
     if (rally && !g_s2_on) {
@@ -12446,7 +12541,7 @@ static int session(int argc, char **argv)
                 if (mouse) { mouse = 0; SDL_SetRelativeMouseMode(SDL_FALSE); }
                 else if (g_replay) g_rpl_at = g_rpl_n;                /* skip the replay */
                 else if (g_s2_on && s2_replaying()) { if (!g_s2_end_t) s2_replay_stop(); }     /* (Screamer 2's: 0x2d7c0, the rest not run) */
-                else if (rally && g_s2_on) running = 0;
+                else if (rally && g_s2_on && s2_player_done()) running = 0;
                 else if (g_s2_on) { if (!s2_player_done() && !g_s2_end_t) s2_pause_open(); }  /* (0x2d7c0: the pause screen; nothing once the car has finished) */
                 /* 0x1fe86: leaving a race is answered with PLAY AGAIN? over the
                    darkened picture, in every mode but the network game -- the
@@ -12509,10 +12604,7 @@ static int session(int argc, char **argv)
                     if (s2_player_done()) {
                         if (!rally_from_menu) s2_race_again();
                         running = 0;
-                    } else {
-                        paused = !paused;
-                        s2_sound_pause(paused ? 1.0f : 0.0f, paused);
-                    }
+                    } else s2_pause_open();
                 }
                 else if (g_s2_on) { if (!(s2_mode & 0x80) && !s2_replaying() && !s2_player_done() && !g_s2_end_t) s2_pause_open(); }
                 else if (mode == DRIVE && !g_dialog && !g_replay && !g_finished && !g_game_over) cd_open();
@@ -12955,7 +13047,7 @@ static int session(int argc, char **argv)
         else if (mode == RIDE && g_s2_on && (s2_mode & 0x80))
             { s2_attract_draw(paused ? 0.0f : dt); if (g_s2_att.end == 2) running = 0; }   /* (the attract race: its own screen, 0x37ea9) */
         else if (mode == RIDE && g_s2_on && !overhead && !getenv("OS_NOHUD")) {
-            if (rally) rally_hud_draw(paused);
+            if (rally) rally_hud_draw();
             else s2_hud_draw(paused || g_s2_pz.on ? 0.0f : dt);
         }
         if (g_s2_pz.on) s2_pause_draw(dt);
@@ -13071,13 +13163,14 @@ static int session(int argc, char **argv)
     mister_show_wait();
 #endif
 
+    if (rally && g_s2_on && !(s2_mode & 0x80) && s2_player_done()) s2_records_enter();
     if (rally && getenv("OS_RALLY_INTRO") && !g_window_closed) {
         unsetenv("OS_RALLY_INTRO");
         res_started();
         os_next(1, NULL, NULL);
     } else if (rally_from_menu && !g_window_closed) {
-        s2_result results[S2_CARS];
-        for (int i = 0; i < S2_CARS; i++) results[i].model = -1;
+        s2_result results[S2_MAX_CARS];
+        for (int i = 0; i < S2_MAX_CARS; i++) results[i].car = results[i].model = -1;
         const int count = g_s2_on && s2_player_done() ? s2_results(results) : 0;
         rally_menu_finish(results, count);
         res_started();

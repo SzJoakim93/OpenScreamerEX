@@ -938,7 +938,7 @@ static void FUN_0001ffcc(int car, int by)
             FUN_00037e06(text + 0xb + 1, 0, 0, 0, F32(best + 4));
         }
     }
-    F32(mine) = F32(0x119f3cu + 0xcc0u * (uint32_t)I32(0x11f0d0));
+    F32(mine) = F32(s2_car_at(I32(0x11f0d0)) + 0xc3cu);
     FUN_00037e06(0x132fc9u + 0xbu * (uint32_t)k, 0, 0, 0, F32(mine));
 }
 
@@ -1783,11 +1783,11 @@ static void FUN_00022d35(void)
     const int n = I32(0x130c48);
     for (int i = 0; i < n; i++) {
         float ci[3], cj[3];
-        const uint32_t a = 0x119300u + 0xcc0u * (uint32_t)i;
+        const uint32_t a = s2_car_at(i);
         for (uint32_t k = 0; k < 3; k++)
             ci[k] = (float)((float)((float)((float)((ld)F32(a + 0x514 + 4 * k) + F32(a + 0x52c + 4 * k)) + (ld)F32(a + 0x520 + 4 * k)) + (ld)F32(a + 0x538 + 4 * k)) * 0.25f);
         for (int j = i + 1; j < n; j++) {
-            const uint32_t b = 0x119300u + 0xcc0u * (uint32_t)j;
+            const uint32_t b = s2_car_at(j);
             for (uint32_t k = 0; k < 3; k++)
                 cj[k] = (float)((float)((float)((float)((ld)F32(b + 0x514 + 4 * k) + F32(b + 0x52c + 4 * k)) + (ld)F32(b + 0x520 + 4 * k)) + (ld)F32(b + 0x538 + 4 * k)) * 0.25f);
             const double reach = (double)(I32(a + 0x4d0) + I32(b + 0x4d0));
@@ -2231,7 +2231,7 @@ static void FUN_0002baa4(void)
     if (!(U8(0x11f0a8) & 0x20) && I32(0x13335c) > 0x40400000) U8(0x11f0a8) |= 0x20;
     I32(0x11cdb4) = 0;
     const int n = I32(0x130c48);
-#define CAR(i) ((int)(0x119300u + 0xcc0u * (uint32_t)(i)))
+#define CAR(i) ((int)s2_car_at(i))
     for (int i = 0; i < n; i++) U8(CAR(i) + 0x4c) &= 0xf7;
     float done;
     do {
@@ -2322,7 +2322,7 @@ static void FUN_0002c132(void)
     FUN_0004a59a();
     const float c60 = F32(0x133360), c5c = F32(0x13335c), c54 = F32(0x133354), c50 = F32(0x133350);
     const uint32_t flags = U32(0x11f0a8);
-#define CAR(i) ((int)(0x119300u + 0xcc0u * (uint32_t)(i)))
+#define CAR(i) ((int)s2_car_at(i))
     if (I32(0x1330b8) != 0) {
         F32(0x13335c) = F32(0x133364);
         U32(0x11f0a8) = U32(0x11f0ac);
@@ -2346,7 +2346,7 @@ static void FUN_0002c132(void)
     U32(0x11f0a8) = flags;
     FUN_0004b016();
     if (!(U32(0x11f0a8) & 0x20) && I32(0x13335c) > 0x40400000) U32(0x11f0a8) |= 0x20;
-    const int ghost = (int)(0x119ef0u + 0xcc0u * (uint32_t)I32(0x11f0cc));
+    const int ghost = (int)(s2_car_at(I32(0x11f0cc)) + 0xbf0u);
     if (I32(0x11f0a4) == 0) { FUN_0004c01c(0x11da14, 0x11d6f4, ghost); FUN_0004c01c(0x11da14, 0x11d6f4, ghost + 8); }
     else { FUN_0004bfbe(0x11da14, 0x11d6f4, ghost); FUN_0004bfbe(0x11da14, 0x11d6f4, ghost + 8); }
     FUN_0001b36f(CAR(I32(0x11f0d0)));
@@ -2375,7 +2375,7 @@ static uint64_t FUN_0002da06(uint32_t a, uint32_t b)
     typedef long double ld;
     (void)a; (void)b;
     const int n = I32(0x130c48);
-#define CAR(i) (0x119300u + 0xcc0u * (uint32_t)(i))
+#define CAR(i) s2_car_at(i)
     for (int i = 0; i < n; i++) {
         if (U8(CAR(i) + 0x4c) & 2) continue;
         I32(CAR(i) + 0xc30) = 0;
@@ -2825,7 +2825,7 @@ static int s2r_grid_car(int car, uint32_t folder, int load, int n, uint32_t buf)
             else U32(car + 0xb4) = 0;
         }
     }
-    const uint32_t entry = 0x130c58u + 0x2cu * (uint32_t)I32(car);   /* (model at +0, colour at +4) */
+    const uint32_t entry = s2_entry_at(I32(car));   /* (model at +0, colour at +4) */
     memmove(MP(car + 0x5c), MP(0x11c600u + (U32(entry) * 5u + U32(entry + 4)) * 0x58u), 0x58);
     if (load != 0 || (mode & 4)) {
         FUN_0004b49f(folder, folder);
@@ -2854,7 +2854,7 @@ static int s2r_grid_car(int car, uint32_t folder, int load, int n, uint32_t buf)
     }
     FUN_0004bfbe(0x11da14, 0x11d6f4, car + 0xbf0);
     FUN_0004bfbe(0x11da14, 0x11d6f4, car + 0xbf8);
-    I32(car + 100) = U32(car + 0xb4) == 0 ? 1 : I32(0x130c64u + 0x2cu * (uint32_t)I32(car));
+    I32(car + 100) = U32(car + 0xb4) == 0 ? 1 : I32(entry + 0x0c);
     I32(car + 0x13c) = 0;
     I32(car + 0x20c) = 0;
     memset(MP(car + 0x4d8), 0, 0x25c);
@@ -2905,7 +2905,7 @@ static int s2r_grid_car(int car, uint32_t folder, int load, int n, uint32_t buf)
     I32(car + 0x4d4) = 0;
     F32(car + 0xc20) = F32(car + 0x4d4); F32(car + 0xc1c) = F32(car + 0xc20); F32(car + 0xc18) = F32(car + 0xc1c);
     F32(car + 0x4ec) = F32(car + 0xc18); F32(car + 0x4e4) = F32(car + 0x4ec); F32(car + 0x50c) = F32(car + 0x4e4); F32(car + 0x504) = F32(car + 0x50c);
-    const uint32_t grid = 0x130c68u + 0x2cu * (uint32_t)n;
+    const uint32_t grid = entry + 0x10;
     if (!(mode & 0x30)) I32(grid) = I32(0x130c48) - 1 - n;
     const int k = (I32(grid) % 2) * 2 - 1;
     const ld a = F32(car + 0x4e8);
@@ -2943,8 +2943,8 @@ static int s2r_grid_car(int car, uint32_t folder, int load, int n, uint32_t buf)
     FUN_00016824(car);
     int sample = I32(entry + 4);
     if (sample == 4) sample = I32(entry) + 4;
-    FUN_000aea54(U32(0x124274), sample, I32(car), 0, 1, 1);
-    FUN_00014e20(car, (int)(0x130c6cu + 0x2cu * (uint32_t)I32(car)));
+    FUN_000aea54(U32(0x124274), sample, s2_engine_slot(I32(car)), 0, 1, 1);
+    FUN_00014e20(car, (int)(entry + 0x14));
     return 0;
 }
 
@@ -3057,7 +3057,7 @@ static void FUN_00017726(int car, uint32_t r1, uint32_t r2, int r3)
         float best = 2.0f, reach = 0.0f, D[3] = { 0 }, Q[3] = { 0 };
         int who = 0;
         for (int i = 0; i < I32(0x130c48); i++) {
-            const uint32_t o = 0x119300u + 0xcc0u * (uint32_t)i;
+            const uint32_t o = s2_car_at(i);
             if (i == I32(car) || F32(o + 0x500) >= F32(car + 0x500)) continue;
             F32(P) = (float)I32(o + 0x4d8); F32(P + 4) = 0.0f; F32(P + 8) = (float)I32(o + 0x4e0);
             const float s = (float)FUN_0001766c((int)P, (int)A, (int)B);
@@ -3075,7 +3075,7 @@ static void FUN_00017726(int car, uint32_t r1, uint32_t r2, int r3)
             for (uint32_t k = 0; k < 3; k++) { D[k] = d[k]; Q[k] = F32(P + 4 * k); }
         }
         if (s2_bits(best) < 0x40000000) {
-            const uint32_t o = 0x119300u + 0xcc0u * (uint32_t)who;
+            const uint32_t o = s2_car_at(who);
             if (U32(o + 0xb4) == 0) U8(o + 0x4c) |= 0x10;
             U8(car + 0x4c) |= 0x20;
             const float lim = (float)(int32_t)(2u * U32(car + 0x4d0));
@@ -3110,7 +3110,7 @@ static void FUN_00017726(int car, uint32_t r1, uint32_t r2, int r3)
     } else {
         F32(car + 0x660) = (float)FUN_00014dc0(head, aim);
         for (int i = 0; i < I32(0x130c48); i++) {
-            const uint32_t o = 0x119300u + 0xcc0u * (uint32_t)i;
+            const uint32_t o = s2_car_at(i);
             if (i == I32(car)) continue;
             const ld along = (ld)F32(o + 0x4bc) - F32(car + 0x4bc);
             if (!((ld)I32(car + 0x4d0) * grip > along) || 0.0L >= along) continue;
@@ -3162,7 +3162,7 @@ static void FUN_00020a18(int a, int b)
 {
     typedef long double ld;
     static const int edge[4][2] = { { 3, 2 }, { 2, 0 }, { 0, 1 }, { 1, 3 } };   /* (0x112e64) */
-    const uint32_t A = 0x119300u + 0xcc0u * (uint32_t)a, B = 0x119300u + 0xcc0u * (uint32_t)b;
+    const uint32_t A = s2_car_at(a), B = s2_car_at(b);
     /* (the routine's own frame: 0x20970 reads and writes these, and keeps its last answers there
        when the two lines run side by side, as the game's does) */
     const uint32_t sp0 = s2_sp, fp = s2_push(0x850) + 0x850;
@@ -3242,7 +3242,7 @@ static void FUN_00020a18(int a, int b)
 #define HOOK_4a488
 static void FUN_0004a488(void)
 {
-    const uint32_t car = 0x119300u + 0xcc0u * (uint32_t)I32(0x11f0cc);
+    const uint32_t car = s2_car_at(I32(0x11f0cc));
     if (I32(0x1330bc) - 1 == I32(0x1330c0) || I32(0x1330c8) - 1 == I32(0x1330c0)) {
         U8(car + 0x4c) |= 1;
         I32(car + 4) = 0;
@@ -3272,7 +3272,7 @@ static void FUN_0004a59a(void)
     U32(f) = U32(0x133350); U32(f + 4) = U32(0x133354);
     const int32_t was = I32(0x1330c4);
     for (uint32_t i = 0; i < 6; i++) {
-        const uint32_t c = U32(0x119300u + 0xcc0u * (uint32_t)I32(0x11f0d0) + 0xb4) + 0xa8 + 4 * i;
+        const uint32_t c = U32(s2_car_at(I32(0x11f0d0)) + 0xb4) + 0xa8 + 4 * i;
         U32(f + 8 + 4 * i) = U32(c);
         U32(c) = U32(f + 8 + 4 * i);
     }
@@ -7193,12 +7193,12 @@ static double FUN_000245a3(void)
     int ca = 0, cb = 0, corner = 0, edge = 0;
     for (int a = 0; a < I32(0x130c48); a++) {
         int scaled = 0;
-        const uint32_t A = 0x119300u + 0xcc0u * (uint32_t)a;
+        const uint32_t A = s2_car_at(a);
         float cA[3], cAo[3];
         s2r_corner_mean(A + 0x514, cA);
         for (int b = 0; b < I32(0x130c48); b++) {
             if (a == b) continue;
-            const uint32_t B = 0x119300u + 0xcc0u * (uint32_t)b;
+            const uint32_t B = s2_car_at(b);
             float cB[3], cBo[3];
             s2r_corner_mean(B + 0x514, cB);
             const float dx = (float)((ld)cB[0] - cA[0]), dy = (float)((ld)cB[1] - cA[1]), dz = (float)((ld)cB[2] - cA[2]);
@@ -7231,11 +7231,11 @@ static double FUN_000245a3(void)
         }
     }
     if (s2_bits(best) < 0x40000000) {
-        const uint32_t A = 0x119300u + 0xcc0u * (uint32_t)ca, B = 0x119300u + 0xcc0u * (uint32_t)cb;
+        const uint32_t A = s2_car_at(ca), B = s2_car_at(cb);
         U8(A + 0x4c) |= 8; U32(A + 0x30) = 0x3f800000u;
         U8(B + 0x4c) |= 8; U32(B + 0x30) = 0x3f800000u;
         for (int n = 0; n < I32(0x130c48); n++) {
-            const uint32_t C = 0x119300u + 0xcc0u * (uint32_t)n;
+            const uint32_t C = s2_car_at(n);
             if (!(U8(C + 0x4c) & 8)) continue;
             const ld back = 1.0L - best;
             static const uint32_t xyz[3] = { 0, 8, 4 };
@@ -7289,8 +7289,8 @@ static double FUN_000245a3(void)
         }
         const float sign[2] = { -1.0f, 1.0f };
         const int side = corner == 1 || corner == 3 ? 3 : 1;
-        FUN_00019aaa((int)A, side, corner, A - 0x119300u, 1.0f, knock);
-        FUN_00019aaa((int)B, edge, I32(0x112e64u + 8u * (uint32_t)edge + 4u * (uint32_t)((float)0.5f <= s)), B - 0x119300u,
+        FUN_00019aaa((int)A, side, corner, A - s2_car_base, 1.0f, knock);
+        FUN_00019aaa((int)B, edge, I32(0x112e64u + 8u * (uint32_t)edge + 4u * (uint32_t)((float)0.5f <= s)), B - s2_car_base,
                      (float)(fabsl((ld)s + (double)-0.5) * (double)2.0), knock);
         float centre[2][3], facing[2], along[2][3], across[2][3];
         for (int n = 0; n < 2; n++) {
@@ -7462,7 +7462,7 @@ static void FUN_00014acf(int camera)
     if ((pick == next || now == -1 || (next == rows && pick == 0) || pick == before || (before < 0 && rows - 1 == pick)) && pick != now) {
         I32(camera + 0x24) = pick;
         if (I32(camera + 0xae8)) {
-            FUN_00012d00(camera, 0x119300u + (uint32_t)((I32(U32(camera + 0xadc)) + 1) % I32(0x130c48)) * 0xcc0u);
+            FUN_00012d00(camera, s2_car_at((I32(U32(camera + 0xadc)) + 1) % I32(0x130c48)));
             I32(0x11f0c8) = I32(U32(camera + 0xadc));
             I32(camera + 0xae8) = 0;
             FUN_00014acf(camera);
@@ -7941,17 +7941,18 @@ static void FUN_0001f756(int car)
        then the slot's place, heard from the camera of the player (the second in a two players'
        race for its car), and its pitch: 2 x revs / the most */
     const int heard_by = ((U8(0x130d10) & 0x40) && I32(car) != 0) ? 1 : 0;
+    const int engine = s2_engine_slot(I32(car));
     const uint32_t kind = U32(car + 0x6b0);
     I32(car + 0x4f0) = kind == 7 || kind == 13 || kind == 0x22 || kind == 0x2b;
     if (I32(car + 0x4f0) != I32(car + 0x74c)) {
-        const uint32_t entry = 0x130c58u + (uint32_t)I32(car) * 0x2cu;
+        const uint32_t entry = s2_entry_at(I32(car));
         int sample = I32(entry + 4);
         if (sample == 4) sample = I32(entry) + 4;
-        FUN_000aee98(U32(0x124274), I32(car));
-        FUN_000aea54(U32(0x124274), I32(car + 0x4f0) ? sample + 0x19 : sample, I32(car), 0, 1, 1);
+        FUN_000aee98(U32(0x124274), engine);
+        FUN_000aea54(U32(0x124274), I32(car + 0x4f0) ? sample + 0x19 : sample, engine, 0, 1, 1);
     }
     const uint32_t cam = U32(0x1192f4u + 4u * (uint32_t)heard_by);
-    U32(0x124280) = U32(car);
+    I32(0x124280) = engine;
     U32(0x124284) = U32(cam + 0x48);
     U32(0x124288) = U32(cam + 0x50);
     F32(0x12428c) = (float)((long double)F32(cam + 0x58) + -(float)3.14159274f);

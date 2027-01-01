@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#define S2_MAX_CARS 6    /* Rally grid capacity, including the player */
+
 /* ---- the routines' side (s2_hooks.c) */
 int  s2_reset(void);                         /* an empty block */
 int  s2_available(void);                     /* the game's routines are in this build */
@@ -79,7 +81,7 @@ typedef struct {
     const char *best_lap, *best_total;       /* 0x132fa4, 0x132fb0: as the game writes them */
     const char *message; float *message_left;        /* 0x132f98 ("+00:01:23" at a checkpoint) while 0x133078 > 0 */
     float *best_lap_left;                    /* 0x13307c: BEST LAP! blinks while it is > 0 */
-    float speed, revs;                       /* car +0x500, car +0xc78 / car +0x60 */
+    float speed, revs, throttle;
     int   view;                              /* the camera's view (2 6 4 3 from the car, 1 trackside) */
     int   leader;                            /* the car that is first, if it is not the player's (and the mode marks it: 0x4962c), or -1 */
     int   bend;                              /* the bend's arrow to show now (a sprite), or -1 (0x454fc) */
@@ -88,7 +90,7 @@ typedef struct {
     unsigned mode;                           /* the kind of game (0x130d10) */
     int   ghost;                             /* time attack: the ghost is shown (0x11f0a4) */
     const char *split_now, *split_best;      /* a free run: five texts of 11 bytes each -- this lap's times at A..E, and against the best lap's */
-    int   team[4]; float ahead[4];           /* every car: its team, and how far the player is ahead of it / 200000, -1 .. 1 */
+    int   team[S2_MAX_CARS]; float ahead[S2_MAX_CARS]; /* relative distance / 200000, -1 .. 1 */
 } s2_hud_state;
 void s2_hud(s2_hud_state *h);
 void s2_put(int i, int x, int y, float heading);

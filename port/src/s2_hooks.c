@@ -102,9 +102,17 @@ int s2_available(void) { return 1; }
 int s2_available(void) { return 0; }
 #endif
 
+/* The original four-car arrays end at the car parameters and the race
+   settings. Larger Rally grids need their own contiguous blocks. */
+static uint32_t s2_car_base, s2_entry_base;
+static uint32_t s2_car_at(int i) { return s2_car_base + (uint32_t)i * 0xcc0u; }
+static uint32_t s2_entry_at(int i) { return s2_entry_base + (uint32_t)i * 0x2cu; }
+
 /* the block as a race finds it; 0 if the game's program cannot be had */
 int s2_reset(void)
 {
+    s2_car_base = 0x119300u;
+    s2_entry_base = 0x130c58u;
 #ifdef S2_CONVERTED
     memset(s2_mem, 0, sizeof s2_mem);
     memset(s2_code, 0, sizeof s2_code);
@@ -193,7 +201,10 @@ int s2_dtr(const char *file, const char *section, uint32_t dest, int stride, int
  * (-1 = round and round), volume (of 0x7fff); then rate, bits, channels, format.
  */
 #define S2_SAMPLES 128
-#define S2_SLOTS 64
+/* Slots 4 and 5 belong to impacts and tyres. Keep the extra engines
+   beyond the original 64 slots, including the track's ambient sounds. */
+#define S2_SLOTS (64 + S2_MAX_CARS - 4)
+static int s2_engine_slot(int i) { return i < 4 ? i : 64 + i - 4; }
 static struct { int id, rate, volume, loops; } s2_sample[S2_SAMPLES];
 static struct { int handle, sample, volume; float last; } s2_slot[S2_SLOTS];
 static int s2_sound_on;
@@ -584,8 +595,8 @@ static int FUN_0004bc94(uint32_t list, uint32_t name, uint32_t to)
     const uint32_t car = to - 0xbf0;
     const int i = I32(car);
     (void)list; (void)name;
-    snprintf(file, sizeof file, "build/dec/CARS%d%d1/AUTO%d.3DX", I32(0x130c58 + (uint32_t)i * 0x2c) + 1,
-             (int)(U32(0x130c50) & 1), I32(0x130c5c + (uint32_t)i * 0x2c) + 1);
+    snprintf(file, sizeof file, "build/dec/CARS%d%d1/AUTO%d.3DX", I32(s2_entry_at(i)) + 1,
+             (int)(U32(0x130c50) & 1), I32(s2_entry_at(i) + 4) + 1);
     const int k = s2_object_load(file);
     I32(to) = k < 0 ? 0 : k;
     return 0;
@@ -611,7 +622,7 @@ static int FUN_0004bc03(uint32_t name, uint32_t to, uint32_t list)
 static float s2_knock_most;
 static void s2_knock_note(int car, float force)
 {
-    if ((uint32_t)car == 0x119300u + (uint32_t)I32(0x11f0d0) * 0xcc0u && force > s2_knock_most) s2_knock_most = force;
+    if ((uint32_t)car == s2_car_at(I32(0x11f0d0)) && force > s2_knock_most) s2_knock_most = force;
 }
 #include "s2r_car.h"                   /* (the game's routines, written by hand: docs/NOTES2.md S2-8) */
 #ifdef S2_REFERENCE
@@ -843,8 +854,8 @@ static void s2_gen_tables(void) { }
 
 /* ------------------------------------------------------------------ a race */
 
-#define CAR(i)   (0x119300u + (uint32_t)(i) * 0xcc0u)
-#define ENTRY(i) (0x130c58u + (uint32_t)(i) * 0x2cu)        /* a car of the race record */
+#define CAR(i)   s2_car_at(i)
+#define ENTRY(i) s2_entry_at(i)
 #define KEYS(i)  (0x127708u + (uint32_t)(i) * 0xc0u)        /* a player's controls */
 #define CAMERA   U32(0x1192f4)                               /* the player's view: its camera record */
 
@@ -1380,9 +1391,10 @@ int s2_champ_weather(int league, int race, int *left, unsigned number)
 int s2_results(s2_result *r)
 {
     const int n = I32(0x130c48), me = I32(0x11f0d0);
-    for (int i = 0; i < n && i < 4; i++) {
+    if (n < 1 || n > (os_game() == 3 ? S2_MAX_CARS : 4)) return 0;
+    for (int i = 0; i < n; i++) {
         const int at = I32(CAR(i) + 0xc30) - 1;
-        if (at < 0 || at >= 4) continue;
+        if (at < 0 || at >= n) continue;
         r[at].car = i; r[at].team = I32(ENTRY(i)); r[at].model = I32(ENTRY(i) + 4);
         r[at].time = F32(CAR(i) + 0xc38); r[at].done = I32(CAR(i) + 0x4a8) >= I32(0x130d48);
     }
@@ -1391,7 +1403,7 @@ int s2_results(s2_result *r)
         while (at < 3 && r[at].car != me) at++;
         if (at != 3) { r[at] = r[3]; r[3].car = me; r[3].team = I32(ENTRY(me)); r[3].model = I32(ENTRY(me) + 4); r[3].time = 3599.999f; r[3].done = 0; }
     }
-    return n < 4 ? n : 4;
+    return n;
 }
 
 /*
@@ -1428,7 +1440,7 @@ static uint8_t *s2_records(void)
                 memcpy(r + l * 300u + 0x3c + k * 4u, "MIL", 4);
                 memcpy(r + l * 300u + 0xb4 + k * 4u, &row, 4);
             }
-        f = os_game() == 3 ? NULL : os_fopen("openscreamer.s2records", "rb");
+        f = os_fopen(os_game() == 3 ? "openscreamer.rallyrecords" : "openscreamer.s2records", "rb");
         if (f) {
             uint8_t *in = malloc(S2_REC_SIZE);
             if (in && fread(mark, 1, 8, f) == 8 && !memcmp(mark, "OS2REC1", 8) && fread(in, 1, S2_REC_SIZE, f) == S2_REC_SIZE) memcpy(r, in, S2_REC_SIZE);
@@ -1466,7 +1478,7 @@ int s2_records_enter(void)
 {
     const int kind = s2_kind();
     uint8_t *r = s2_records();
-    if (!I32(0x133054)) s2_replay_keep();
+    if (os_game() != 3 && !I32(0x133054)) s2_replay_keep();
     if (U32(0x130d10) & 0x100) {                               /* (a replay's end puts nothing in: 0x4746a, 0x47e75) */
         if (!I32(0x133054)) for (int i = 0; i < 4; i++) I32(0x13305c + 4 * (uint32_t)i) = -1;
         I32(0x133054) = 1;
@@ -1477,18 +1489,19 @@ int s2_records_enter(void)
     if (getenv("OS_S2ENDTEST")) U8(CAR(I32(0x11f0d0)) + 0x4c) |= 3;      /* (a test of the end's screen: the race as it stands counts) */
     for (int i = 0; i < 4; i++) I32(0x13305c + 4 * (uint32_t)i) = -1;
     for (int i = 0; i < I32(0x130c48); i++) {
+        if (os_game() == 3 && i != s2_me) continue;
         if (((U32(0x130d10) & 4) && i != I32(0x11f0d0)) || !U32(CAR(i) + 0xb4) || !(U8(CAR(i) + 0x4c) & 2)) continue;
         const uint32_t list = s2_list_total(kind);
         int at = 0;
         while (at < 15 && F32(list + (uint32_t)at * 4) < F32(CAR(i) + 0xc38)) at++;
         s2_list_put(list, F32(CAR(i) + 0xc38), i);
         I32(0x13305c + 4 * (uint32_t)i) = at < 15 ? at : -1;
-        if (at < 15 && U32(0x130d10) != 4) s2_rpl_name(list, at, kind);
+        if (os_game() != 3 && at < 15 && U32(0x130d10) != 4) s2_rpl_name(list, at, kind);
         s2_list_put(0x12f32cu + (uint32_t)I32(0x130c4c) * 300u + (uint32_t)kind * 0x834u, F32(CAR(i) + 0xc40), i);
     }
     memcpy(r, MP(S2_REC_AT), S2_REC_SIZE);
     {
-        FILE *f = os_fopen("openscreamer.s2records", "wb");
+        FILE *f = os_fopen(os_game() == 3 ? "openscreamer.rallyrecords" : "openscreamer.s2records", "wb");
         if (f) { fwrite("OS2REC1", 1, 8, f); fwrite(r, 1, S2_REC_SIZE, f); fclose(f); }
     }
     return I32(0x13305c + 4 * (uint32_t)I32(0x11f0d0));
@@ -1567,7 +1580,15 @@ void s2_sound_pause(float dt, int on)
 /* the race record's two volumes, which the race's CD player sets: 0 the CD's (0x130d5c), 1 the
    effects' (0x130d58); 0..0x7fff */
 int s2_volume(int which) { return I32(which ? 0x130d58 : 0x130d5c); }
-void s2_volume_set(int which, int v) { I32(which ? 0x130d58 : 0x130d5c) = v < 0 ? 0 : v > 0x7fff ? 0x7fff : v; }
+void s2_volume_set(int which, int v)
+{
+    I32(which ? 0x130d58 : 0x130d5c) = v < 0 ? 0 : v > 0x7fff ? 0x7fff : v;
+    if (os_game() == 3) {
+        char value[16];
+        snprintf(value, sizeof value, "%d", s2_volume(which));
+        os_setenv(which ? "OS_RALLY_FX" : "OS_RALLY_MUSIC", value, 1);
+    }
+}
 
 /* the race's CD song, as the race's set-up chose it (0 none) */
 static int s2_song;
@@ -1587,8 +1608,14 @@ void s2_attract_step(void)
 int s2_race_start(int track, int condition, int ncars, const int *team, const int *model)
 {
     char file[96];
+    if (ncars < 1 || ncars > (os_game() == 3 ? S2_MAX_CARS : 4)) return 0;
     if (!s2_reset()) return 0;
     s2_gen_tables();
+    if (ncars > 4) {
+        s2_car_base = s2_alloc(0xcc0u * (uint32_t)ncars);
+        s2_entry_base = s2_alloc(0x2cu * (uint32_t)ncars);
+        if (!s2_car_base || !s2_entry_base) return 0;
+    }
     s2_nobject = 0;
     s2_found[0] = s2_found[1] = 0;
     /* what the program sets up as it starts (0x2ddea): the steering's range, the tables
@@ -1677,6 +1704,11 @@ int s2_race_start(int track, int condition, int ncars, const int *team, const in
         const int from_menu = getenv("OS_FROM_MENU") && os_slot(9);
         if (!from_menu) I32(0x130d58) = I32(0x130d5c) = 0x7fff;     /* (no menu: both volumes full -- the pause screen and the
                                                                    CD player work with these two) */
+        if (os_game() == 3) {
+            if (getenv("OS_RALLY_FX")) s2_volume_set(1, atoi(getenv("OS_RALLY_FX")));
+            if (getenv("OS_RALLY_MUSIC")) s2_volume_set(0, atoi(getenv("OS_RALLY_MUSIC")));
+            s2_master_set(s2_volume(1));
+        }
         s2_dtr("build/dec/GAME/MISC.DTR", "CD_TRACKS", 0x11f0d8, 4, 4);
         snd_cd_volume((float)(I32(0x130d5c) >> 7) / 255.0f);
         const int t = I32(0x130c4c), song = getenv("OS_CDTRACK") ? atoi(getenv("OS_CDTRACK"))   /* (a test: another song) */
@@ -1921,7 +1953,8 @@ void s2_hud(s2_hud_state *h)
     h->dash_rec = MP(0x1242b4 + (uint32_t)(h->dash & 7) * 0x58);
     h->speed = F32(me + 0x500);
     h->revs = F32(me + 0x60) != 0.0f ? F32(me + 0xc78) / F32(me + 0x60) : 0.0f;
-    for (int i = 0; i < h->ncars && i < 4; i++) {
+    h->throttle = (float)I32(KEYS(s2_me) + 0xa8) / 1023.0f;
+    for (int i = 0; i < h->ncars && i < S2_MAX_CARS; i++) {
         float d = (F32(me + 0x4bc) - F32(CAR(i) + 0x4bc)) / 200000.0f;
         h->team[i] = I32(ENTRY(I32(CAR(i))));
         h->ahead[i] = d > 1.0f ? 1.0f : d < -1.0f ? -1.0f : d;

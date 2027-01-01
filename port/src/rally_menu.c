@@ -95,7 +95,7 @@ typedef struct {
     float track_changed;
     int column, row, active, save_error;
     int setting, choice[SETTING_COUNT];
-    int points[CAR_COUNT], entrants[CAR_COUNT];
+    int points[S2_MAX_CARS], entrants[S2_MAX_CARS];
     /* 2D assets (kept across races via os_keep_calloc) */
     rally_picture bg_checks, bg_main, bg_tracks, bg_leagues, bg_report;
     rally_sprites sprites;
@@ -668,12 +668,12 @@ static void draw_report_page(const menu_state *m)
     int seen = 0, row = 0;
     for (;;) {
         int best = -1;
-        for (int i = 0; i < CAR_COUNT; i++)
+        for (int i = 0; i < S2_MAX_CARS; i++)
             if (m->entrants[i] && !(seen & (1 << i)) && (best < 0 || m->points[i] > m->points[best]))
                 best = i;
         if (best < 0) break;
-        const int y = 114 + row * 42;
-        const int is_player = (best == m->car);
+        const int y = 112 + row * 36;
+        const int is_player = (best == 0);
         const uint8_t cr = is_player ? 255 : 225;
         const uint8_t cg = is_player ? 245 : 230;
         const uint8_t cb = is_player ? 180 : 240;
@@ -683,7 +683,7 @@ static void draw_report_page(const menu_state *m)
         snprintf(pts, sizeof pts, "%2d %s", m->points[best], m->points[best] == 1 ? "PT" : "PTS");
         draw_text_tinted(m, 2, 98, y + 6, pos, cr, cg, cb);
         draw_text_tinted(m, 2, 138, y + 6, is_player ? (m->name[0] ? m->name : "DRIVER") : "CPU", cr, cg, cb);
-        draw_text_tinted(m, 2, 316, y + 6, car_names[best], cr, cg, cb);
+        draw_text_tinted(m, 2, 316, y + 6, car_names[m->entrants[best] - 1], cr, cg, cb);
         draw_text_tinted(m, 2, 466, y + 6, pts, cr, cg, cb);
         seen |= 1 << best;
         row++;
@@ -849,7 +849,7 @@ static void apply_test_env(menu_state *m)
         else if (!strcmp(pg, "report")) {
             m->mode = CHAMPIONSHIP; m->stage = 1;
             m->points[0] = 5; m->points[1] = 3; m->points[2] = 2; m->points[3] = 1;
-            m->entrants[0] = m->entrants[1] = m->entrants[2] = m->entrants[3] = 1;
+            for (int i = 0; i < S2_MAX_CARS; i++) m->entrants[i] = 1 + (m->car + i) % CAR_COUNT;
             m->page = REPORT;
         }
     }
@@ -993,12 +993,14 @@ void rally_menu_finish(const s2_result *results, int count)
         m->page = LEAGUES;
     } else {
         int seen = 0;
-        for (int i = 0; i < count && i < 4; i++) {
-            const int car = results[i].model;
-            if (car < 0 || car >= CAR_COUNT || (seen & (1 << car))) continue;
+        /* Two entrants can drive the same model. Keep points by grid slot. */
+        for (int i = 0; i < count && i < S2_MAX_CARS; i++) {
+            const int car = results[i].car;
+            if (results[i].model < 0 || results[i].model >= CAR_COUNT ||
+                car < 0 || car >= S2_MAX_CARS || (seen & (1 << car))) continue;
             seen |= 1 << car;
-            m->points[car] += league_points[i];
-            m->entrants[car] = 1;
+            if (i < 4) m->points[car] += league_points[i];
+            m->entrants[car] = 1 + results[i].model;
         }
         m->stage++;
         m->page = REPORT;
