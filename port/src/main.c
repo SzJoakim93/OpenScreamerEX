@@ -34,6 +34,8 @@
 #include "port.h"
 #include "s2_port.h"
 #include "controls.h"
+#include "rally_assets.h"
+#include "rally_menu.h"
 #include <setjmp.h>
 
 /* every event loop gets the game controller's buttons as keys (controls.c), and F5 -- the
@@ -3411,7 +3413,7 @@ static int s2_race_begin(int track, const char *gfxdir)
     const int rally = os_game() == 3;
     if (getenv("OS_LAPS")) s2_laps = atoi(getenv("OS_LAPS")) > 0 ? atoi(getenv("OS_LAPS")) : 3;
     g_s2_track = track; g_s2_end_t = 0.0f; g_s2_end_sel = 0;
-    if (!rally) s2_attract_start();
+    s2_attract_start();
     /* the cars as the menu gives them (0x339e7): the player's team (0 until there is a menu)
        and its car -- every team's choice starts as car 1 (0x32d53) -- and the others the
        next teams and the next cars round, of four */
@@ -3424,7 +3426,7 @@ static int s2_race_begin(int track, const char *gfxdir)
     if (n < 1 || n > S2_CARS) n = S2_CARS;
     /* the kind of game (0x339e7): time attack is the player and the ghost, by day; a free
        run the player alone */
-    if (rally) s2_mode = 1;
+    if (rally) s2_mode = getenv("OS_RALLY_INTRO") ? (0x80 | 1) : 1;
     else if (getenv("OS_S2GAME")) s2_mode = atoi(getenv("OS_S2GAME"));
     if (getenv("OS_S2GHOST")) s2_ghost_on = atoi(getenv("OS_S2GHOST")) != 0;
     if (s2_mode == 4) n = 2;
@@ -3448,7 +3450,8 @@ static int s2_race_begin(int track, const char *gfxdir)
         }
     }
     if (rally) {
-        const int selected = getenv("OS_CAR") ? atoi(getenv("OS_CAR")) : 0;
+        const int menu_car = rally_menu_car();
+        const int selected = menu_car >= 0 ? menu_car : getenv("OS_CAR") ? atoi(getenv("OS_CAR")) : 0;
         if (selected < 0 || selected >= 5) {
             fprintf(stderr, "Screamer Rally: OS_CAR must be in the range 0-4\n");
             return 0;
@@ -6144,10 +6147,12 @@ typedef struct { int height, rows, first, count; int32_t (*glyph)[2]; int widest
 static hud_font g_font[FONTS_MAX];
 static int      g_nfont;
 static uint8_t *g_font_px;
-typedef struct { int32_t ox, oy, w, h, at; } hud_sprite;
+typedef struct { int32_t ox, oy, w, h, at, pal; } hud_sprite;
 static hud_sprite *g_spr;
 static int         g_nspr;
 static uint8_t    *g_spr_px;
+static uint16_t   *g_spr_pal;
+static int         g_spr_65k;
 static int16_t     g_implet[FB_MAXW * FB_MAXH], g_impres[FB_MAXW * FB_MAXH], g_cdfront[FB_MAXW * FB_MAXH];
 static int         g_have_cdfront;
 static int         g_have_implet, g_have_impres;
@@ -6188,6 +6193,13 @@ static void hud_load(void)
             }
             int32_t size = 0;
             if (n && fread(&size, 4, 1, f) == 1 && size > 0) {
+                if (g_spr_65k) {
+                    const long cur = ftell(f);
+                    if (fseek(f, 0, SEEK_END) == 0 && ftell(f) - cur >= (long)size + 512)
+                        fseek(f, cur + 512, SEEK_SET);
+                    else
+                        fseek(f, cur, SEEK_SET);
+                }
                 g_font_px = malloc((size_t)size);
                 if (fread(g_font_px, 1, (size_t)size, f) == (size_t)size) g_nfont = n;
             }
@@ -6196,12 +6208,37 @@ static void hud_load(void)
     }
     f = fopen(res_name(g_spr_file), "rb");
     if (f) {
-        int32_t h[2];
-        if (fread(h, 4, 2, f) == 2 && h[0] > 0 && h[0] < 1024 && h[1] > 0) {
-            g_spr = malloc(sizeof *g_spr * (size_t)h[0]);
-            g_spr_px = malloc((size_t)h[1]);
-            if (fread(g_spr, 20, (size_t)h[0], f) == (size_t)h[0] &&
-                fread(g_spr_px, 1, (size_t)h[1], f) == (size_t)h[1]) g_nspr = h[0];
+        if (g_spr_65k) {
+            int32_t h[3];
+            if (fread(h, 4, 3, f) == 3 && h[0] > 0 && h[0] < 1024 &&
+                h[1] > 0 && h[1] < 1024 && h[2] > 0) {
+                g_spr = malloc(sizeof *g_spr * (size_t)h[0]);
+                g_spr_pal = malloc((size_t)h[1] * 512);
+                g_spr_px = malloc((size_t)h[2]);
+                int ok = g_spr && g_spr_pal && g_spr_px;
+                for (int i = 0; ok && i < h[0]; i++) {
+                    int32_t r[6];
+                    if (fread(r, 4, 6, f) != 6) { ok = 0; break; }
+                    g_spr[i] = (hud_sprite){ r[0], r[1], r[2], r[3], r[4], r[5] };
+                }
+                if (ok && fread(g_spr_pal, 1, (size_t)h[1] * 512, f) != (size_t)h[1] * 512) ok = 0;
+                if (ok && fread(g_spr_px, 1, (size_t)h[2], f) != (size_t)h[2]) ok = 0;
+                if (ok) g_nspr = h[0];
+            }
+        } else {
+            int32_t h[2];
+            if (fread(h, 4, 2, f) == 2 && h[0] > 0 && h[0] < 1024 && h[1] > 0) {
+                g_spr = malloc(sizeof *g_spr * (size_t)h[0]);
+                g_spr_px = malloc((size_t)h[1]);
+                int ok = g_spr && g_spr_px;
+                for (int i = 0; ok && i < h[0]; i++) {
+                    int32_t r[5];
+                    if (fread(r, 4, 5, f) != 5) { ok = 0; break; }
+                    g_spr[i] = (hud_sprite){ r[0], r[1], r[2], r[3], r[4], -1 };
+                }
+                if (ok && fread(g_spr_px, 1, (size_t)h[1], f) != (size_t)h[1]) ok = 0;
+                if (ok) g_nspr = h[0];
+            }
         }
         fclose(f);
     }
@@ -6305,7 +6342,14 @@ static void hud_sprite_px(int x, int y, int n)
         const int odd = g_yd == 2 && (yy & 1) && r > 0;        /* (as in hud_text) */
         for (int c = c0; c < c1; c++) {
             const uint8_t v = from[c];
-            if (v && !(odd && above[c])) to[c] = v;
+                if (g_spr_65k) {
+                    if (!v || (odd && above[c])) continue;
+                    const uint16_t p = g_spr_pal[sp->pal * 256 + v];
+                    const uint32_t rgb = ((((p >> 11) << 3) | (p >> 13)) << 16) |
+                                          (((((p >> 5) & 63) << 2) | ((p >> 9) & 3)) << 8) |
+                                          (((p & 31) << 3) | ((p >> 2) & 7));
+                    to[c] = pal_near(rgb);
+                } else if (v && !(odd && above[c])) to[c] = v;
         }
     }
 }
@@ -6595,10 +6639,17 @@ static int text_lines(const char *file, char out[][40], int max);
 
 static void s2_hud_load(void)
 {
+    if (os_game() == 3) {
+        g_fnt_file = "build/dec/GAME2/GAMEL.FNT";
+        g_spr_file = "build/dec/GAME2/GAMEL.SPR";
+        g_spr_65k = 1;
+        hud_load();
+        return;
+    }
     g_fnt_file = "build/dec/GAME1/GAMEL.FNT";
     g_spr_file = "build/dec/GAME1/GAMEL.SPR";
+    g_spr_65k = 0;
     hud_load();
-    if (os_game() == 3) return;
     {
         static char str[260][40];
         const int n = text_lines("build/dec/LOCAL/STRINGS.TXT", str, 260);
@@ -6754,11 +6805,122 @@ static void s2_dash_draw(const s2_hud_state *h)
 static struct { int stage, group, end, over; float x, shown, pause, black; } g_s2_att;
 static char g_s2_att_txt[160][40];
 static int  g_s2_att_n;
+static int  g_rally_att_pal_saved;
+static uint32_t g_rally_att_pal_keep[256];
+static rally_sprites *g_rally_att_spr;
+static rally_fonts   *g_rally_att_fnt;
+
+static void rally_att_pal_set(int on)
+{
+    if (on && !g_rally_att_pal_saved) {
+        memcpy(g_rally_att_pal_keep, g_pal, sizeof g_pal);
+        g_rally_att_pal_saved = 1;
+        /* RGB332 palette for crisp 65K title cards over black (stages 1 & 2) */
+        for (int i = 0; i < 256; i++) {
+            const uint32_t r = ((uint32_t)((i >> 5) & 7) * 255u) / 7u;
+            const uint32_t g = ((uint32_t)((i >> 2) & 7) * 255u) / 7u;
+            const uint32_t b = ((uint32_t)(i & 3) * 255u) / 3u;
+            g_pal[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+        g_pal[0] = 0xFF000000u;
+    } else if (!on && g_rally_att_pal_saved) {
+        memcpy(g_pal, g_rally_att_pal_keep, sizeof g_pal);
+        g_rally_att_pal_saved = 0;
+    }
+}
+
+static uint8_t rally_att_rgb_idx(uint32_t rgba, int use_rgb332)
+{
+    const uint32_t r = rgba & 255u;
+    const uint32_t g = (rgba >> 8) & 255u;
+    const uint32_t b = (rgba >> 16) & 255u;
+    if (use_rgb332) return (uint8_t)(((r >> 5) << 5) | ((g >> 5) << 2) | (b >> 6));
+    return pal_near((r << 16) | (g << 8) | b);
+}
+
+static void rally_att_blit_fb(const rally_picture *pic, int x, int y, int use_rgb332)
+{
+    if (!pic || !pic->pixels) return;
+    const int x0 = x + pic->ox;
+    const int y0 = y + pic->oy;
+    for (int r = 0; r < pic->h; r++) {
+        const int yy = y0 + r;
+        if (yy < 0 || yy >= FB_H) continue;
+        const uint32_t *src = pic->pixels + (size_t)r * pic->w;
+        uint8_t *dst = fb + yy * FB_W;
+        for (int c = 0; c < pic->w; c++) {
+            const int xx = x0 + c;
+            if (xx < 0 || xx >= FB_W) continue;
+            const uint32_t p = src[c];
+            if (p >> 24) dst[xx] = rally_att_rgb_idx(p, use_rgb332);
+        }
+    }
+}
+
+static void rally_att_text_centred(int y, const char *s, int face, int use_rgb332)
+{
+    if (!g_rally_att_fnt || !s || !*s) return;
+    if (face < 0 || face >= g_rally_att_fnt->count) face = 0;
+    const rally_font_face *ft = &g_rally_att_fnt->face[face];
+    const int w = rally_font_width(g_rally_att_fnt, face, s, 1);
+    int cx = (FB_W - w) / 2;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        const int ch = *p;
+        if (ch < ft->first || ch >= ft->first + ft->count) continue;
+        const int idx = ch - ft->first;
+        const int gw = ft->glyph_w[idx];
+        const int goff = ft->glyph_off[idx];
+        const int bw = (gw + 1) / 2;
+        if (goff >= 0 && (uint32_t)goff + (size_t)ft->rows * bw <= g_rally_att_fnt->pixel_bytes) {
+            const uint8_t *src = g_rally_att_fnt->pixels + goff;
+            for (int r = 0; r < ft->rows; r++) {
+                const int yy = y + r;
+                if (yy < 0 || yy >= FB_H) continue;
+                uint8_t *dst = fb + yy * FB_W;
+                for (int c = 0; c < gw; c++) {
+                    const int xx = cx + c;
+                    if (xx < 0 || xx >= FB_W) continue;
+                    const uint8_t byte = src[r * bw + c / 2];
+                    const int shade = (c & 1) ? (byte & 15) : (byte >> 4);
+                    if (shade) dst[xx] = rally_att_rgb_idx(g_rally_att_fnt->pal[shade], use_rgb332);
+                }
+            }
+        }
+        cx += gw + 1;
+    }
+}
 
 static void s2_attract_start(void)
 {
     memset(&g_s2_att, 0, sizeof g_s2_att);
+    g_rally_att_pal_saved = 0;
     g_s2_att_n = text_lines("build/dec/LOCAL/ATTRACT.TXT", g_s2_att_txt, 160);
+    if (os_game() == 3) {
+        if (!g_rally_att_spr) {
+            rally_sprites *sp = os_slot(12);
+            if (!sp) {
+                sp = os_keep_calloc(1, sizeof *sp);
+                if (sp) {
+                    const char *path = FB_W >= 640 ? "build/dec/GAME2/ATTRACTH.SPR" : "build/dec/GAME2/ATTRACTL.SPR";
+                    rally_assets_spr(path, sp);
+                    os_slot_set(12, sp);
+                }
+            }
+            g_rally_att_spr = sp;
+        }
+        if (!g_rally_att_fnt) {
+            rally_fonts *fn = os_slot(13);
+            if (!fn) {
+                fn = os_keep_calloc(1, sizeof *fn);
+                if (fn) {
+                    const char *path = FB_W >= 640 ? "build/dec/GRAF2/MENUH.FNT" : "build/dec/GRAF2/MENUL.FNT";
+                    rally_assets_fnt(path, fn);
+                    os_slot_set(13, fn);
+                }
+            }
+            g_rally_att_fnt = fn;
+        }
+    }
 }
 
 static void s2_attract_fill(uint32_t to, float k)      /* every pixel k of the way to the colour: the palette's, as shown */
@@ -6769,46 +6931,82 @@ static void s2_attract_fill(uint32_t to, float k)      /* every pixel k of the w
 
 static void s2_attract_draw(float dt)
 {
+    const int rally_att = os_game() == 3;
+    const int hi = s2_screen_hi();
     LAY_TOP();
     if (g_s2_att.stage == 0) {
         memset(fb, 0, FB_BYTES);
-        g_s2_att.group = 2; g_s2_att.stage = 1; g_s2_att.x = s2_screen_hi() ? 2000.0f : 1000.0f; g_s2_att.pause = 0.0f;
+        g_s2_att.group = 2; g_s2_att.stage = 1; g_s2_att.x = hi ? 2000.0f : 1000.0f; g_s2_att.pause = 0.0f;
+        if (rally_att) rally_att_pal_set(1);
     } else if (g_s2_att.stage < 3) {
         memset(fb, 0, FB_BYTES);
         LAY_MID();                                       /* (a taller picture: the title cards in the middle) */
-        const int n = g_s2_att.stage + 0x6d;
-        if (n < g_nspr) {
-            /* (STARTH: the logo's place in the screen's own pixels -- from 2000, aimed at twice the
-               low set's middle worked out from the H sprite halved, again from 1280; its height
-               10 not doubled) */
-            const int ox = g_spr[n].ox, w = g_spr[n].w;
-            const float to = s2_screen_hi() ? (float)((((320 - (w + ox) / 2) >> 1) - ((ox - (ox >> 31)) >> 1) / 2) * 2)
-                                            : (float)((320 - (w / g_s + ox / g_s)) / 2 - ox / g_s / 2);
-            g_s2_att.x = (g_s2_att.x - to) * powf(0.925f, 50.0f * dt) + to;
-            if (s2_screen_hi()) hud_sprite_px((int)g_s2_att.x, 10, n);
-            else hud_sprite_draw((int)g_s2_att.x, 10, n);
-            if (fabsf(g_s2_att.x - to) < 5.0f) {
-                if (g_s2_att.stage - 1 < g_s2_att_n) s2_text_centred(0xa5, g_s2_att_txt[g_s2_att.stage - 1], 0, 1, 2);
-                g_s2_att.shown += dt;
-                if (g_s2_att.shown > 3.0f) {
-                    g_s2_att.shown = 0.0f; g_s2_att.x = s2_screen_hi() ? 1280.0f : 640.0f;
-                    if (++g_s2_att.stage > 2) g_s2_att.shown = 1.0f;
+        if (rally_att) {
+            rally_att_pal_set(1);
+            const int n = g_s2_att.stage - 1;            /* 0 = Virgin Interactive, 1 = Milestone */
+            if (g_rally_att_spr && n < g_rally_att_spr->count) {
+                const rally_picture *pic = &g_rally_att_spr->sprite[n];
+                const float to = (float)((FB_W - pic->w) / 2 - pic->ox);
+                const int py = (FB_H - pic->h) / 2 - (hi ? 24 : 12);
+                g_s2_att.x = (g_s2_att.x - to) * powf(0.925f, 50.0f * dt) + to;
+                rally_att_blit_fb(pic, (int)g_s2_att.x, py > 4 ? py : 4, 1);
+                if (fabsf(g_s2_att.x - to) < 5.0f) {
+                    if (g_s2_att.stage - 1 < g_s2_att_n)
+                        rally_att_text_centred(FB_H - (hi ? 52 : 26), g_s2_att_txt[g_s2_att.stage - 1], 2, 1);
+                    g_s2_att.shown += dt;
+                    if (g_s2_att.shown > 2.4f) {
+                        g_s2_att.shown = 0.0f; g_s2_att.x = hi ? 1280.0f : 640.0f;
+                        if (++g_s2_att.stage > 2) { g_s2_att.shown = 1.0f; rally_att_pal_set(0); }
+                    }
                 }
-            }
-        } else g_s2_att.stage = 3, g_s2_att.shown = 1.0f;
+            } else { g_s2_att.stage = 3; g_s2_att.shown = 1.0f; rally_att_pal_set(0); }
+        } else {
+            const int n = g_s2_att.stage + 0x6d;
+            if (n < g_nspr) {
+                /* (STARTH: the logo's place in the screen's own pixels -- from 2000, aimed at twice the
+                   low set's middle worked out from the H sprite halved, again from 1280; its height
+                   10 not doubled) */
+                const int ox = g_spr[n].ox, w = g_spr[n].w;
+                const float to = hi ? (float)((((320 - (w + ox) / 2) >> 1) - ((ox - (ox >> 31)) >> 1) / 2) * 2)
+                                    : (float)((320 - (w / g_s + ox / g_s)) / 2 - ox / g_s / 2);
+                g_s2_att.x = (g_s2_att.x - to) * powf(0.925f, 50.0f * dt) + to;
+                if (hi) hud_sprite_px((int)g_s2_att.x, 10, n);
+                else hud_sprite_draw((int)g_s2_att.x, 10, n);
+                if (fabsf(g_s2_att.x - to) < 5.0f) {
+                    if (g_s2_att.stage - 1 < g_s2_att_n) s2_text_centred(0xa5, g_s2_att_txt[g_s2_att.stage - 1], 0, 1, 2);
+                    g_s2_att.shown += dt;
+                    if (g_s2_att.shown > 3.0f) {
+                        g_s2_att.shown = 0.0f; g_s2_att.x = hi ? 1280.0f : 640.0f;
+                        if (++g_s2_att.stage > 2) g_s2_att.shown = 1.0f;
+                    }
+                }
+            } else g_s2_att.stage = 3, g_s2_att.shown = 1.0f;
+        }
     } else if (g_s2_att.stage == 3) {
-        s2_sprite_centred(4, 0x71);
+        if (rally_att) {
+            rally_att_pal_set(0);
+            if (g_rally_att_spr && g_rally_att_spr->count > 3) {
+                const rally_picture *logo = &g_rally_att_spr->sprite[3];
+                rally_att_blit_fb(logo, (FB_W - logo->w) / 2 - logo->ox, hi ? 12 : 6, 0);
+            }
+        } else s2_sprite_centred(4, 0x71);
         s2_attract_fill(0xffffffffu, g_s2_att.shown > 0.0f ? g_s2_att.shown : 0.0f);
         if (!g_s2_att.over) { g_s2_att.over = 1; s2_race_music(); }
         g_s2_att.shown -= dt * 1.2f;
         if (g_s2_att.shown < 0.0f) { g_s2_att.shown = 1.0f; g_s2_att.pause = 0.0f; g_s2_att.stage = 4; }
     } else if (g_s2_att.stage == 4) {
-        s2_sprite_centred(4, 0x71);
+        if (rally_att) {
+            if (g_rally_att_spr && g_rally_att_spr->count > 3) {
+                const rally_picture *logo = &g_rally_att_spr->sprite[3];
+                rally_att_blit_fb(logo, (FB_W - logo->w) / 2 - logo->ox, hi ? 12 : 6, 0);
+            }
+        } else s2_sprite_centred(4, 0x71);
         if (g_s2_att.pause == 0.0f) {
             int k = 0;
             LAY_MID();                                   /* (the credits in the middle, the logo at the top) */
             while (g_s2_att.group + k < g_s2_att_n && g_s2_att_txt[g_s2_att.group + k][0] != '#') {
-                s2_text_centred(k * 0x10 + 100, g_s2_att_txt[g_s2_att.group + k], 0, 1, 2);
+                if (rally_att) rally_att_text_centred(k * (hi ? 30 : 15) + (hi ? 185 : 92), g_s2_att_txt[g_s2_att.group + k], 2, 0);
+                else s2_text_centred(k * 0x10 + 100, g_s2_att_txt[g_s2_att.group + k], 0, 1, 2);
                 k++;
             }
             LAY_TOP();
@@ -6824,7 +7022,7 @@ static void s2_attract_draw(float dt)
     }
     if (g_s2_att.black > 0.0f) s2_attract_fill(0xff000000u, g_s2_att.black > 1.0f ? 1.0f : g_s2_att.black);
     if (g_s2_att.end) {
-        if (g_s2_att.stage < 3) g_s2_att.end = 2;                  /* (the race over now) */
+        if (g_s2_att.stage < 3) { rally_att_pal_set(0); g_s2_att.end = 2; }   /* (the race over now) */
         else if (g_s2_att.stage > 3) {
             g_s2_att.black += dt * 2.0f;
             if (g_s2_att.black >= 1.0f) g_s2_att.end = 2;
@@ -6969,6 +7167,17 @@ static void rally_hud_bar(int x, int y, int w, int h, uint8_t colour)
         dash_line(x * g_s, row, (x + w) * g_s - 1, row, colour);
 }
 
+static void rally_hud_load(void)
+{
+    static int loaded;
+    if (loaded || (g_spr_65k && g_nfont && g_nspr)) return;
+    loaded = 1;
+    g_fnt_file = "build/dec/GAME2/GAMEL.FNT";
+    g_spr_file = "build/dec/GAME2/GAMEL.SPR";
+    g_spr_65k = 1;
+    hud_load();
+}
+
 static void rally_place_meter(const s2_hud_state *h)
 {
     static const uint32_t colours[S2_CARS] = { 0xff6666, 0x66ccff, 0xffcc44, 0x66dd88 };
@@ -7005,22 +7214,21 @@ static void rally_hud_draw(int paused)
         s2_dash_draw(&h);
     }
     LAY_TOP();
-    s2_dark_box(8, 8, 104, 44);
-    s2_dark_box(208, 8, 104, 34);
+    rally_hud_load();
     snprintf(text, sizeof text, "LAP %d OF %d", h.lap, h.laps);
-    s2_text(14, 11, text, 3, 1, 0);
+    hud_text(14, 11, text, 3, 1, 1);
     s2_clock(time, sizeof time, h.this_lap);
-    s2_text(14, 21, "THIS LAP", 3, 1, 0);
-    s2_text(64, 21, time, 3, 1, 0);
-    s2_text(14, 31, "BEST LAP", 3, 1, 0);
-    s2_text(64, 31, h.best_lap + 1, 3, 1, 0);
+    hud_text(14, 21, "THIS LAP", 3, 1, 1);
+    hud_text(64, 21, time, 3, 1, 1);
+    hud_text(14, 31, "BEST LAP", 3, 1, 1);
+    hud_text(64, 31, h.best_lap + 1, 3, 1, 1);
     s2_clock(time, sizeof time, h.total);
-    s2_text(14, 41, "TOTAL", 3, 1, 0);
-    s2_text(64, 41, time, 3, 1, 0);
+    hud_text(14, 41, "TOTAL", 3, 1, 1);
+    hud_text(64, 41, time, 3, 1, 1);
     snprintf(text, sizeof text, "POSITION %d OF %d", h.position, h.ncars);
-    s2_text(214, 11, text, 3, 1, 0);
+    hud_text(214, 11, text, 3, 1, 1);
     snprintf(text, sizeof text, "%d KM/H   GEAR %d", (int)(h.speed * 1.513f), h.gear);
-    s2_text(214, 21, text, 3, 1, 0);
+    hud_text(214, 21, text, 3, 1, 1);
     const int rev_width = (int)(92.0f * fminf(1.0f, fmaxf(0.0f, h.revs)));
     rally_hud_bar(214, 34, 92, 3, pal_near(0x505050));
     if (rev_width > 0) rally_hud_bar(214, 34, rev_width, 3, pal_near(0xffcc44));
@@ -7033,8 +7241,8 @@ static void rally_hud_draw(int paused)
     if (h.clock < 3.0f) snprintf(text, sizeof text, "%d", 3 - (int)h.clock);
     if (message) {
         s2_dark_box(84, 76, 152, 40);
-        s2_text_centred(82, message, 0, 1, 1);
-        if (h.finished) s2_text_centred(103, "ENTER  RACE AGAIN     ESC  EXIT", 3, 1, 0);
+        hud_text_centred(82, message, 0, 1);
+        if (h.finished) hud_text_centred(103, "ENTER  RACE AGAIN     ESC  EXIT", 3, 1);
     }
 }
 
@@ -10610,6 +10818,185 @@ void s2m_draw(const s2m_item *it, int n, const s2m_cam *cm, int room)
     g_cy = keep_cy; g_vh = keep_vh;
 }
 
+/* ------------------------------------------------ Screamer Rally menu 3D bridge */
+/* Reuses the exact same software rasterizer (fb, zb, idb, draw_object, mlb_*, scene_load)
+   for Rally's 3D letter table, main-menu floating assets, and garage car selection room. */
+static scene g_rm_room;
+static int   g_rm_have_room;
+static int   g_rm_next_id;
+static int   g_rm_room_keep_w, g_rm_room_keep_h;
+static camera g_rm_cam;
+static float g_rm_keep_fx, g_rm_keep_fy, g_rm_keep_cy;
+static int   g_rm_keep_vh;
+
+int rm3d_fb_w(void) { return FB_W; }
+int rm3d_fb_h(void) { return FB_H; }
+
+int rm3d_begin(void)
+{
+    g_rm_room_keep_w = FB_W;
+    g_rm_room_keep_h = FB_H;
+    g_rm_keep_fx = g_focal_x;
+    g_rm_keep_fy = g_focal_y;
+    g_rm_keep_cy = g_cy;
+    g_rm_keep_vh = g_vh;
+    FB_W = 640; FB_H = 400;
+    g_s = 2; g_yd = 1; g_oy = 0;
+    g_focal_x = GAME_FOCAL * 2.0f;
+    g_focal_y = GAME_FOCAL * 2.0f;
+    g_vh = 400; g_cy = 200.0f;
+    g_clip[0] = 0; g_clip[1] = FB_W; g_clip[2] = 0; g_clip[3] = FB_H;
+    if (!fb) fb = malloc(sizeof *fb * FB_MAXW * (FB_MAXH + TALL_ROWS));
+    if (!zb) zb = malloc(sizeof(float) * FB_MAXW * (FB_MAXH + TALL_ROWS));
+    if (!idb) idb = malloc(sizeof(int16_t) * FB_MAXW * (FB_MAXH + TALL_ROWS));
+    if (!fb || !zb || !idb) return 0;
+    rm3d_reset();
+    return 1;
+}
+
+void rm3d_reset(void)
+{
+    memset(g_mat, 0, sizeof g_mat);
+    g_nmat = 0;
+    g_env_mat = -1;
+    g_rm_have_room = 0;
+    static scene empty;
+    g_scene = &empty;
+}
+
+int rm3d_load_pal(const char *path)
+{
+    return pal_load(path);
+}
+
+int rm3d_load_mlb(const char *path)
+{
+    return mlb_load(path);
+}
+
+int rm3d_add_mlb(const char *path)
+{
+    return mlb_add(path);
+}
+
+int rm3d_load_room(const char *dir, int num, const char *col_path)
+{
+    if (col_path) pal_load(col_path);
+    g_rm_have_room = scene_load(&g_rm_room, dir, num, "") > 0;
+    return g_rm_have_room;
+}
+
+void *rm3d_load_mesh(const char *path, int mlb_base)
+{
+    mesh *m = calloc(1, sizeof *m);
+    if (!m) return NULL;
+    if (mesh_load(m, path) != 0) {
+        free(m);
+        return NULL;
+    }
+    if (mlb_base > 0) mesh_rebase(m, mlb_base);
+    return m;
+}
+
+void rm3d_clear(void)
+{
+    if (!fb || !zb || !idb) return;
+    const size_t n = (size_t)FB_W * FB_H;
+    memset(fb, 0, n);
+    for (size_t i = 0; i < n; i++) { zb[i] = 0.0f; idb[i] = -1; }
+    g_rm_next_id = 0;
+    g_lanes = 4;
+    g_tie_rule = 1;
+    g_tri_listing = 0;
+}
+
+void rm3d_set_camera(float x, float y, float z, float yaw, float pitch, float roll, float focal_scale)
+{
+    memset(&g_rm_cam, 0, sizeof g_rm_cam);
+    g_rm_cam.x = x; g_rm_cam.y = y; g_rm_cam.z = z;
+    g_rm_cam.yaw = yaw; g_rm_cam.pitch = pitch; g_rm_cam.roll = roll;
+    g_focal_x = GAME_FOCAL * 2.0f * focal_scale;
+    g_focal_y = GAME_FOCAL * 2.0f * focal_scale;
+    g_vh = 400; g_cy = 200.0f;
+    view_setup(&g_rm_cam);
+}
+
+void rm3d_draw_room(int min_cell_x, int max_cell_x)
+{
+    if (!g_rm_have_room) return;
+    const scene *keep = g_scene;
+    g_scene = &g_rm_room;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int o = 0; o < g_rm_room.count; o++) {
+            const scene_object *so = &g_rm_room.obj[o];
+            if (!so->m) continue;
+            if (min_cell_x >= 0) {
+                const int cx = so->cell & 255;
+                if (cx < min_cell_x || cx > max_cell_x) continue;
+            }
+            g_ground_now = (so->layer == 0);
+            draw_object(so, o, pass, &g_rm_cam);
+            g_ground_now = 0;
+        }
+    }
+    g_scene = keep;
+    g_rm_next_id = g_rm_room.count;
+}
+
+void rm3d_draw_mesh(void *mp, float x, float y, float z, float yaw, float pitch, float roll, int phase)
+{
+    if (!mp) return;
+    const mesh *m = (const mesh *)mp;
+    scene_object o;
+    memset(&o, 0, sizeof o);
+    o.m = m;
+    o.x = x; o.y = y; o.z = z;
+    o.yaw = yaw; o.pitch = pitch; o.roll = roll;
+    o.phase = phase;
+    o.radius = mesh_reach(m) + 200.0f;
+    const int id = g_rm_next_id++;
+    if (pitch == 0.0f && roll == 0.0f) {
+        draw_object(&o, id, 0, &g_rm_cam);
+        draw_object(&o, id, 1, &g_rm_cam);
+    } else {
+        float mat[9];
+        const float cy = cosf(yaw), sy = sinf(yaw);
+        const float cp = cosf(pitch), sp = sinf(pitch);
+        const float cr = cosf(roll), sr = sinf(roll);
+        /* Local X (right), Y (forward), Z (up) in port world coordinates. */
+        mat[0] = cy * cr + sy * sp * sr;
+        mat[1] = sy * cr - cy * sp * sr;
+        mat[2] = -cp * sr;
+        mat[3] = -sy * cp;
+        mat[4] = cy * cp;
+        mat[5] = -sp;
+        mat[6] = cy * sr - sy * sp * cr;
+        mat[7] = sy * sr + cy * sp * cr;
+        mat[8] = cp * cr;
+        o.mat = mat;
+        draw_object(&o, id, 0, &g_rm_cam);
+        draw_object(&o, id, 1, &g_rm_cam);
+    }
+}
+
+void rm3d_flush_to_rgba(uint32_t *canvas, int cw, int ch, int skip_empty_z)
+{
+    if (!canvas || !fb || !zb) return;
+    raster_flush();
+    const int w = cw < FB_W ? cw : FB_W;
+    const int h = ch < FB_H ? ch : FB_H;
+    for (int y = 0; y < h; y++) {
+        const size_t ro = (size_t)y * FB_W;
+        uint32_t *dst = canvas + (size_t)y * cw;
+        for (int x = 0; x < w; x++) {
+            const size_t i = ro + x;
+            if (skip_empty_z && zb[i] <= 0.0f) continue;
+            const uint32_t c = g_pal[fb[i]];
+            dst[x] = 0xFF000000u | ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
+        }
+    }
+}
+
 /* 0x7f5a2: the picture shown -- through the palette last set -- and the keys and the clock read */
 int g_s2m_frames;                                    /* the menu's pictures shown (tests: OS_S2MPAD) */
 int s2m_show(void)
@@ -11097,6 +11484,37 @@ static int session(int argc, char **argv)
     g_dev = os_dev();
     res_init();
     char rally_dir[64];
+    const int rally_from_menu = rally && rally_menu_car() >= 0;
+#ifndef MISTER_HYBRID
+    const char *video_driver = getenv("SDL_VIDEODRIVER");
+    const int rally_menu_test = getenv("OS_RALLY_MSHOT") || getenv("OS_RALLY_MKEYS") || getenv("OS_RALLY_PAGE");
+    if (rally && argc < 2 && !getenv("OS_NOMENU") && !getenv("OS_TRACK") &&
+        !getenv("OS_NOCARS") && !getenv("OS_DEMO") && !getenv("OS_DRIVE_DEMO") &&
+        !getenv("OS_S2PHYS") && !getenv("OS_S2SCRIPT") && !getenv("OS_S2ROBOT") &&
+        !getenv("OS_FRAMELOG") && !getenv("OS_SNDWAV") && !getenv("OS_SNDLOG") &&
+        (rally_menu_test || !video_driver || strcmp(video_driver, "dummy"))) {
+        if (!getenv("OS_NOINTRO") && !getenv("OS_INTRO_DONE") && !rally_menu_test) {
+            setenv("OS_INTRO_DONE", "1", 1);
+            setenv("OS_RALLY_INTRO", "1", 1);
+            res_started();
+            os_next(3, "build/dec/MAP3", "3");
+            return 0;
+        }
+        SDL_Renderer *renderer;
+        SDL_Window *window = sys_window(&renderer);
+        if (!window || !renderer) return 1;
+        SDL_SetWindowTitle(window, "OpenScreamer Rally");
+        const int track = rally_menu_run(renderer);
+        res_started();
+        if (track) {
+            char num[16];
+            snprintf(rally_dir, sizeof rally_dir, "build/dec/MAP%d", track);
+            snprintf(num, sizeof num, "%d", track);
+            os_next(3, rally_dir, num);
+        }
+        return 0;
+    }
+#endif
     /*
      * With no arguments: the menu.  It hands over to the race by starting the
      * program again with the track on the command line and the car in OS_CAR
@@ -11798,6 +12216,13 @@ static int session(int argc, char **argv)
                     x += w + 8; if (hh > tall) tall = hh;
                 }
             }
+            else if (s2_mode & 0x80) {
+                const int steps = atoi(getenv("OS_S2RUN"));
+                for (int sf = 0; sf < steps; sf++) {
+                    if (sf == steps - 1) s2_render(&cam, &sk);
+                    s2_attract_draw(1.0f / 25.0f);
+                }
+            }
             else if (rally) rally_hud_draw(0);
             else s2_hud_draw(10.0f);                  /* (long enough for the dial to have settled) */
         }
@@ -12049,7 +12474,11 @@ static int session(int argc, char **argv)
                 if (!rally) break;
                 /* fall through */
             case SDLK_RETURN:
-                if (rally && g_s2_on && s2_player_done()) { s2_race_again(); running = 0; break; }
+                if (rally && g_s2_on && s2_player_done()) {
+                    if (!rally_from_menu) s2_race_again();
+                    running = 0;
+                    break;
+                }
                 /* in the championship a race is run once: ENTER leaves it when it is over */
                 if (g_dialog) {                  /* YES: the race again.  NO: leave */
                     if (g_dialog_sel == 0) {
@@ -12075,8 +12504,10 @@ static int session(int argc, char **argv)
                 /* fall through */
             case SDLK_PAUSE:                     /* (START, and the keyboard's Pause: the game's pause screen) */
                 if (rally && g_s2_on) {
-                    if (s2_player_done()) { s2_race_again(); running = 0; }
-                    else {
+                    if (s2_player_done()) {
+                        if (!rally_from_menu) s2_race_again();
+                        running = 0;
+                    } else {
                         paused = !paused;
                         s2_sound_pause(paused ? 1.0f : 0.0f, paused);
                     }
@@ -12638,6 +13069,18 @@ static int session(int argc, char **argv)
     mister_show_wait();
 #endif
 
+    if (rally && getenv("OS_RALLY_INTRO") && !g_window_closed) {
+        unsetenv("OS_RALLY_INTRO");
+        res_started();
+        os_next(1, NULL, NULL);
+    } else if (rally_from_menu && !g_window_closed) {
+        s2_result results[S2_CARS];
+        for (int i = 0; i < S2_CARS; i++) results[i].model = -1;
+        const int count = g_s2_on && s2_player_done() ? s2_results(results) : 0;
+        rally_menu_finish(results, count);
+        res_started();
+        os_next(1, NULL, NULL);
+    }
     if (g_s2_on) s2_race_leave();                /* (0x2b2a8: time attack's ghost) */
     if (g_s2_on && getenv("OS_S2MENU3D") && getenv("OS_FROM_MENU") && !(s2_mode & 0x80)) s2_race_results_keep();   /* (for the game's menu: S2-5zq) */
     if (g_s2_on && s2_mode == 2 && s2_champ() && s2_champ()->on && !s2_replaying()) {      /* a league's race: how it ended, for the report (a replay's is the race's) */

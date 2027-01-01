@@ -398,9 +398,12 @@ static const char *const anims2[] = { "SCENE011", "SCENE021", "SCENE031", "SCENE
 static const char *const high2[] = { "MAP1H01", "MAP2H01", "MAP3H01", "MAP4H01", "MAP5H01", "MAP6H01", "MAP7H01", NULL };
 /* Rally keeps both detail variants in the same 256-colour GFX archive.
    The track tables and splines are in DATA. */
-static const char *const data3[] = { "MAP1", "MAP2", "MAP3", "MAP4", "MAP5", "MAP6", "MAP7", NULL };
-static const char *const gfx3[] = { "MAP11", "MAP21", "MAP31", "MAP41", "MAP51", "MAP61", "MAP71", NULL };
-static const char *const *const sets3[] = { data3, gfx3, none, none, none };
+static const char *const data3[] = { "GEN", "GAME", "LOCAL", "SOUND",
+                                     "MAP1", "MAP2", "MAP3", "MAP4", "MAP5", "MAP6", "MAP7", NULL };
+static const char *const gfx3[] = { "MAP11", "MAP21", "MAP31", "MAP41", "MAP51", "MAP61", "MAP71",
+                                    "GRAF2", "GAME2", NULL };
+static const char *const there3[] = { "LOGO1", "MENU11", "CARS101", "MAPS1", "GAME1", NULL };
+static const char *const *const sets3[] = { data3, gfx3, there3, none, none };
 /* the sets: their folder; read through (1) or only looked for (0); 4 the optional one */
 static const char *const folder[] = { "DATA", "GFX", "GFX", "ANIMS", "GFX" };
 static const int whole[] = { 1, 1, 0, 0, 1 };

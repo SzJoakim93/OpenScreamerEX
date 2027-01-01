@@ -33,15 +33,21 @@ With both folders there, a first page asks which game to play (the last one chos
 ### Screamer Rally
 
 Put Rally's `DATA` and `GFX` folders in `screamerrally` next to the executable and launch with
-`-game 3`. You can also use `-data DIR` to point to Rally's game folder. OpenScreamer detects
-`DATA/MAP1.DAT` and opens track 1 directly.
+`-game 3`. You can also use `-data DIR` to point to Rally's game folder.
+The desktop build opens an OpenScreamer intro and menu. Use the arrow keys and `Enter`
+to enter a driver name, choose a car and stage in Arcade, or pick a league and car in
+Championship. Each league runs two or three stages and scores finishes by position.
+`OS_NOINTRO=1` skips the intro.
 
-Set `OS_TRACK` to a number from 1 to 7 to choose another track. `OS_S2SET=L` selects the
-low-detail geometry. `OS_COND=1` selects night where available, and `OS_COND=2` enables fog.
-`OS_CAR=0` through `4` selects your car in the four-car race.
-Use the arrow keys to drive, `C` or `F1`?`F4` to change the view, `P` or `Pause` to pause, and
-`Esc` to exit. Press `Enter` after finishing to race again. Set `OS_NOCARS=1` for the track
-preview, where `1` follows the route, `2` walks, and `3` flies.
+Set `OS_TRACK` to a number from 1 to 7 to launch a stage directly. `OS_NOMENU=1` launches
+stage 1 directly. `OS_S2SET=L` selects the low-detail geometry. `OS_COND=1` selects night
+where available, and `OS_COND=2` enables fog. `OS_CAR=0` through `4` selects your car on
+direct launch.
+
+Use the arrow keys to drive, `C` or `F1` through `F4` to change the view, and `P` or
+`Pause` to pause. `Esc` leaves the race. Press `Enter` after finishing to return to the
+menu or, in a direct launch, race again. Set `OS_NOCARS=1` for the track preview, where
+`1` follows the route, `2` walks, and `3` flies.
 
 ## Download
 

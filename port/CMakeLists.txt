@@ -30,6 +30,8 @@ set(OS_SOURCES
   src/nuked/opl3.c
   src/port.c
   src/controls.c
+  src/rally_assets.c
+  src/rally_menu.c
   src/s2_hooks.c
 )
 
