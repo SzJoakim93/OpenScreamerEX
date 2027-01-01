@@ -1,3 +1,12 @@
+# OpenScreamerEX
+
+An extended fork of OpenScreamer (https://github.com/ItsDanik/openscreamer)
+
+The following features included in this fork:
+- Screamer Rally support
+- OpenGL rendering support
+- CD music support for Screamer 1
+
 # OpenScreamer
 
 A reimplementation of *Screamer* (Graffiti / Virgin Interactive, 1995, MS-DOS) and *Screamer 2*
@@ -13,41 +22,20 @@ original programs.
   or 640 x 400, as its two original programs. Not in it: two players and the network game, and
   the 65,000-colour versions.
 
-**Beta.** Version numbers look like `0.4.12b`; `openscreamer --version` prints it.
 
 ## You need the original games
 
 OpenScreamer contains no part of either game. Both are still sold (GOG, Steam): buy them and copy
 each game's folder — the one that holds `DATA` and `GFX` — next to the program, *Screamer*'s as
-`screamer` and *Screamer 2*'s as `screamer2` (or name one with `-data DIR`). The games' own files
-are read as they are; nothing has to be unpacked. At every start the files are checked and
-anything missing is listed by name.
+`screamer`, *Screamer 2*'s as `screamer2` and *Screamer Rally*'s as `screamerrally` (or name one with `-data DIR`).
+The games' own files are read as they are; nothing has to be unpacked. At every start the files are checked and anything missing is listed by name.
 
-With both folders there, a first page asks which game to play (the last one chosen is lit);
-`-game 1` or `-game 2` starts one straight away.
+With more then one folder there, a first page asks which game to play (the last one chosen is lit);
+`-game 1`, `-game 2` or `-game 3` starts one straight away.
 
 **Screamer 2's music** was the CD's audio tracks. Put them in a folder `music` inside
 `screamer2`, one file a track, named by the track's number on the disc: `track_02.ogg`,
 `track_03.ogg` ... (`.ogg`, `.mp3` or `.wav`). Without them the game plays without music.
-
-### Screamer Rally
-
-Put Rally's `DATA` and `GFX` folders in `screamerrally` next to the executable and launch with
-`-game 3`. You can also use `-data DIR` to point to Rally's game folder.
-The desktop build opens an OpenScreamer intro and menu. Use the arrow keys and `Enter`
-to enter a driver name, choose a car and stage in Arcade, or pick a league and car in
-Championship. Each league runs two or three stages and scores finishes by position.
-`OS_NOINTRO=1` skips the intro.
-
-Set `OS_TRACK` to a number from 1 to 7 to launch a stage directly. `OS_NOMENU=1` launches
-stage 1 directly. `OS_S2SET=L` selects the low-detail geometry. `OS_COND=1` selects night
-where available, and `OS_COND=2` enables fog. `OS_CAR=0` through `4` selects your car on
-direct launch.
-
-Use the arrow keys to drive, `C` or `F1` through `F4` to change the view, and `P` or
-`Pause` to pause. `Esc` leaves the race. Press `Enter` after finishing to return to the
-menu or, in a direct launch, race again. Set `OS_NOCARS=1` for the track preview, where
-`1` follows the route, `2` walks, and `3` flies.
 
 ## Download
 
@@ -55,10 +43,10 @@ Built programs are on the [releases page](https://github.com/ItsDanik/openscream
 
 - **Linux** (x86-64): `openscreamer-<version>-linux-x86_64.tar.gz`. It needs SDL2 installed
   (`libsdl2-2.0-0`, `SDL2` or `sdl2`, by distribution) and runs on any distribution of 2018 or
-  later. Unpack it, put the games' folders next to the program as `screamer` and `screamer2`, start
+  later. Unpack it, put the games' folders next to the program as `screamer`, `screamer2` and `screamerrally`, start
   `./openscreamer`.
 - **Windows** (10 or 11, 64-bit): `openscreamer-<version>-windows-x86_64.zip`. Unpack it, put the
-  games' folders next to `openscreamer.exe` as `screamer` and `screamer2`, and double-click the
+  games' folders next to `openscreamer.exe` as `screamer`, `screamer2` and `screamerrally`, and double-click the
   program. Settings and saves go to `%APPDATA%\openscreamer`.
 
 ## Building
