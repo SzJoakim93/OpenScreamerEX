@@ -3426,7 +3426,7 @@ static int s2_race_begin(int track, const char *gfxdir)
     if (n < 1 || n > S2_CARS) n = S2_CARS;
     /* the kind of game (0x339e7): time attack is the player and the ghost, by day; a free
        run the player alone */
-    if (rally) s2_mode = getenv("OS_RALLY_INTRO") ? (0x80 | 1) : 1;
+    if (rally) s2_mode = getenv("OS_RALLY_INTRO") ? (0x80 | 1) : rally_menu_time_attack() ? 4 : 1;
     else if (getenv("OS_S2GAME")) s2_mode = atoi(getenv("OS_S2GAME"));
     if (getenv("OS_S2GHOST")) s2_ghost_on = atoi(getenv("OS_S2GHOST")) != 0;
     if (s2_mode == 4) n = 2;
@@ -3460,7 +3460,8 @@ static int s2_race_begin(int track, const char *gfxdir)
             team[t] = 0;
             model[t] = (selected + t) % 5;
         }
-    } else s2_attack_plan(track, team, model);
+    }
+    s2_attack_plan(track, team, model);
     for (int t = 0; t < n && g_ncar < MAX_CARS; t++) {
         if (!load_car_assets(&g_s2_car[t], team[t], g_s2_cond & 1, model[t])) return 0;
         if (getenv("OS_S2WHEELS")) printf("s2 model %d: wheelbase %.0f (front %.0f, rear %.0f), half track %.0f\n", t, g_s2_car[t].wheelbase, g_s2_car[t].axle_front, g_s2_car[t].axle_rear, g_s2_car[t].track_half);
@@ -7225,7 +7226,8 @@ static void rally_hud_draw(int paused)
     s2_clock(time, sizeof time, h.total);
     hud_text(14, 41, "TOTAL", 3, 1, 1);
     hud_text(64, 41, time, 3, 1, 1);
-    snprintf(text, sizeof text, "POSITION %d OF %d", h.position, h.ncars);
+    if (s2_mode == 4) snprintf(text, sizeof text, "TIME ATTACK");
+    else snprintf(text, sizeof text, "POSITION %d OF %d", h.position, h.ncars);
     hud_text(214, 11, text, 3, 1, 1);
     snprintf(text, sizeof text, "%d KM/H   GEAR %d", (int)(h.speed * 1.513f), h.gear);
     hud_text(214, 21, text, 3, 1, 1);
@@ -7233,7 +7235,7 @@ static void rally_hud_draw(int paused)
     rally_hud_bar(214, 34, 92, 3, pal_near(0x505050));
     if (rev_width > 0) rally_hud_bar(214, 34, rev_width, 3, pal_near(0xffcc44));
 
-    if (h.ncars > 1 && !h.finished) rally_place_meter(&h);
+    if (s2_mode != 4 && h.ncars > 1 && !h.finished) rally_place_meter(&h);
 
     const char *message = paused ? "PAUSED" : h.finished ? "FINISHED" :
                           h.clock < 3.0f ? text : h.clock < 4.0f ? "GO" :
@@ -11631,7 +11633,7 @@ static int session(int argc, char **argv)
         snprintf(gfxdir, sizeof gfxdir, "build/dec/MAP%d1", track);
         const char *set = getenv("OS_S2SET");
         detail_suffix = set && (*set == 'L' || *set == 'l') ? "L" : "H";
-        g_s2_cond = getenv("OS_COND") ? atoi(getenv("OS_COND")) : 0;
+        g_s2_cond = !rally_menu_time_attack() && getenv("OS_COND") ? atoi(getenv("OS_COND")) : 0;
         if (g_s2_cond < 0 || g_s2_cond > 2 || (g_s2_cond == 1 && track == 7)) g_s2_cond = 0;
         printf("Screamer Rally track %d (detail %s, condition %d)\n", track, detail_suffix, g_s2_cond);
     } else if (os_game() == 2) {

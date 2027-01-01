@@ -7,6 +7,7 @@
 
 int  rally_menu_run(SDL_Renderer *renderer);
 int  rally_menu_car(void); /* -1 when the race was launched directly */
+int  rally_menu_time_attack(void);
 void rally_menu_finish(const s2_result *results, int count);
 
 /* 3D rendering bridge implemented in main.c (reuses the software rasterizer). */

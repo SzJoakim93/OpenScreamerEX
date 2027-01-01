@@ -16,6 +16,7 @@ enum {
     CW = 640, CH = 400,
     CAR_COUNT = 5,
     TRACK_COUNT = 7,
+    TRACK_ROWS = 4,
     NAME_LENGTH = 12,
     TABLE_COLS = 7,
     TABLE_ROWS = 4,
@@ -24,11 +25,25 @@ enum {
     ENTER_CELL = 27
 };
 
-enum page { NAME, MAIN, GARAGE, TRACKS, LEAGUES, REPORT };
-enum mode { ARCADE, CHAMPIONSHIP };
-enum scene_id { SCENE_NONE = 0, SCENE_LETTERS, SCENE_CAROUSEL, SCENE_GARAGE, SCENE_TROPHY };
+enum page { NAME, MAIN, GARAGE, TRACKS, LEAGUES, REPORT, SETTINGS };
+enum mode { ARCADE, CHAMPIONSHIP, TIME_ATTACK };
+enum scene_id { SCENE_NONE = 0, SCENE_LETTERS, SCENE_CAROUSEL, SCENE_GARAGE };
 
 static const char profile[] = "openscreamer.rallyname";
+static const char settings_file[] = "openscreamer.rallysettings";
+
+/* The race reads these options when it starts. Time Attack always runs three laps. */
+static const struct {
+    const char *label, *env;
+    int count, initial;
+    const char *value[4], *text[4];
+} settings[] = {
+    { "DIFFICULTY", "OS_DIFF", 3, 1, { "2", "1", "0" }, { "ROOKIE", "NORMAL", "PRO" } },
+    { "RACE LAPS", "OS_LAPS", 4, 1, { "1", "3", "5", "10" }, { "1", "3", "5", "10" } },
+    { "TRANSMISSION", "OS_S2AUTO", 2, 0, { "1", "0" }, { "AUTOMATIC", "MANUAL" } },
+    { "TIME ATTACK GHOST", "OS_S2GHOST", 2, 0, { "1", "0" }, { "ON", "OFF" } }
+};
+enum { SETTING_COUNT = (int)(sizeof settings / sizeof settings[0]) };
 
 /* Track selection order matches Screamer Rally (table at 1231fc: 2,3,4,5,1,0,6 -> 1-based MAP). */
 static const struct {
@@ -45,16 +60,15 @@ static const struct {
     { 7, "RALLY STADIUM", 70, 77, 59, 85, 93 }
 };
 
+/* Each league runs the first count stages in track_info order. */
 static const struct {
     const char *name;
-    int first_idx, count;
-    int maps[7];
-    const char *desc;
+    int count;
 } leagues[] = {
-    { "LEAGUE 1", 0, 2, { 1, 2 },                "WALES - SWEDEN" },
-    { "LEAGUE 2", 1, 2, { 3, 4 },                "CHINA - CANADA" },
-    { "LEAGUE 3", 2, 2, { 5, 6 },                "ITALY - ARIZONA" },
-    { "LEAGUE 4", 3, 7, { 1, 2, 3, 4, 5, 6, 7 }, "ALL 7 STAGES" }
+    { "LEAGUE 1", 4 },
+    { "LEAGUE 2", 5 },
+    { "LEAGUE 3", 6 },
+    { "LEAGUE 4", 7 }
 };
 enum { LEAGUE_COUNT = (int)(sizeof leagues / sizeof leagues[0]) };
 
@@ -65,27 +79,33 @@ static const char *const car_names[CAR_COUNT] = {
 static const char *const main_obj_files[4] = {
     "build/dec/LOGO1/A1OBJ.3DX",  /* Arcade cabinet */
     "build/dec/LOGO1/A2OBJ.3DX",  /* Championship trophy */
-    "build/dec/LOGO1/A3OBJ.3DX",  /* Driver Name stopwatch */
-    "build/dec/LOGO1/A5OBJ.3DX"   /* Exit wrench */
+    "build/dec/LOGO1/A3OBJ.3DX",  /* Time Attack stopwatch */
+    "build/dec/LOGO1/A5OBJ.3DX"   /* Game Settings wrench */
 };
 
 static const int league_points[4] = { 5, 3, 2, 1 };
+
+typedef struct { float x, y, lift; } garage_focus;
 
 typedef struct {
     enum page page;
     enum mode mode;
     char name[NAME_LENGTH + 1], draft[NAME_LENGTH + 1];
-    int main_item, car, track_sel, league, stage;
+    int main_item, car, track_sel, track_first, league, stage;
+    float track_changed;
     int column, row, active, save_error;
+    int setting, choice[SETTING_COUNT];
     int points[CAR_COUNT], entrants[CAR_COUNT];
     /* 2D assets (kept across races via os_keep_calloc) */
-    rally_picture bg_logo, bg_main, bg_tracks, bg_leagues, bg_garage, bg_report;
+    rally_picture bg_checks, bg_main, bg_tracks, bg_leagues, bg_report;
     rally_sprites sprites;
     rally_fonts fonts;
     int assets_loaded, assets_ready;
     /* Animation state (not persisted across 3D scene reloads) */
     float carousel_angle;
-    float car_angle;
+    int garage_target;
+    float garage_entered, garage_start;
+    garage_focus focus, move_from;
     float time;
 } menu_state;
 
@@ -96,7 +116,6 @@ static struct {
     void *letters[28]; /* A..Z, DEL, ENTER */
     void *carousel[4]; /* A1OBJ, A2OBJ, A3OBJ, A5OBJ */
     void *cars[CAR_COUNT];
-    void *trophy;
     int have_room;
 } g_3d;
 
@@ -107,11 +126,37 @@ static menu_state *menu(void)
     return os_slot(11);
 }
 
+static void load_settings(void)
+{
+    FILE *f = fopen(settings_file, "r");
+    if (!f) return;
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        int pick;
+        if (fscanf(f, "%d", &pick) != 1) break;
+        if (pick >= 0 && pick < settings[i].count && !os_getenv(settings[i].env))
+            os_setenv(settings[i].env, settings[i].value[pick], 1);
+    }
+    fclose(f);
+}
+
+static void edit_settings(menu_state *m)
+{
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        const char *value = os_getenv(settings[i].env);
+        m->choice[i] = settings[i].initial;
+        for (int j = 0; value && j < settings[i].count; j++)
+            if (!strcmp(value, settings[i].value[j])) m->choice[i] = j;
+    }
+    m->setting = m->save_error = 0;
+    m->page = SETTINGS;
+}
+
 static menu_state *menu_init(void)
 {
     menu_state *m = os_keep_calloc(1, sizeof *m);
     if (!m) return NULL;
     os_slot_set(11, m);
+    load_settings();
     m->page = MAIN;
     m->track_sel = 0; /* Rally China (MAP3) */
     const char *car = getenv("OS_CAR");
@@ -134,25 +179,24 @@ static void rally_assets_load(menu_state *m)
 {
     if (m->assets_loaded) return;
     m->assets_loaded = 1;
-    rally_assets_bkk("build/dec/GRAF2/LOGOH.BKK", &m->bg_logo);
+    rally_assets_bkk("build/dec/GRAF2/BKG_1H.BKK", &m->bg_checks);
     rally_assets_bkk("build/dec/GRAF2/BKG_5H.BKK", &m->bg_main);
-    rally_assets_bkk("build/dec/GRAF2/BKG_4H.BKK", &m->bg_tracks);
-    rally_assets_bkk("build/dec/GRAF2/BKG_2H.BKK", &m->bg_leagues);
-    rally_assets_bkk("build/dec/GRAF2/BKG_1H.BKK", &m->bg_garage);
+    rally_assets_bkk("build/dec/GRAF2/BKG_2H.BKK", &m->bg_tracks);
+    rally_assets_bkk("build/dec/GRAF2/BKG_3H.BKK", &m->bg_leagues);
     rally_assets_bkk("build/dec/GRAF2/HISCOREH.BKK", &m->bg_report);
     rally_assets_spr("build/dec/GRAF2/MENUH.SPR", &m->sprites);
     rally_assets_fnt("build/dec/GRAF2/MENUH.FNT", &m->fonts);
     m->assets_ready = (m->sprites.count > 98 && m->fonts.count > 2);
 }
 
-static int save_name(const char *name)
+static int save_line(const char *file, const char *line)
 {
     char path[1024], temp[1060];
-    snprintf(path, sizeof path, "%s", os_path(profile));
+    snprintf(path, sizeof path, "%s", os_path(file));
     snprintf(temp, sizeof temp, "%s.tmp-%ld", path, (long)getpid());
     FILE *f = fopen(temp, "w");
     if (!f) return 0;
-    int ok = fprintf(f, "%s\n", name) >= 0;
+    int ok = fprintf(f, "%s\n", line) >= 0;
     if (fclose(f) != 0) ok = 0;
 #ifdef _WIN32
     if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
@@ -161,6 +205,21 @@ static int save_name(const char *name)
 #endif
     if (!ok) remove(temp);
     return ok;
+}
+
+static void save_settings(menu_state *m)
+{
+    char line[SETTING_COUNT * 2];
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        line[i * 2] = (char)('0' + m->choice[i]);
+        line[i * 2 + 1] = ' ';
+    }
+    line[sizeof line - 1] = 0;
+    m->save_error = !save_line(settings_file, line);
+    if (m->save_error) return;
+    for (int i = 0; i < SETTING_COUNT; i++)
+        os_setenv(settings[i].env, settings[i].value[m->choice[i]], 1);
+    m->page = MAIN;
 }
 
 static void edit_name(menu_state *m)
@@ -223,11 +282,6 @@ static void draw_spr_centred(const menu_state *m, int idx, int y)
     rally_blit(g_canvas, CW, CH, sp, (CW - sp->w) / 2 - sp->ox, y);
 }
 
-static void draw_text_centred(const menu_state *m, int face, int y, const char *s, int ramp)
-{
-    rally_font_draw_centred(g_canvas, CW, CH, &m->fonts, face, y, s, ramp, 1);
-}
-
 static void draw_text_tinted(const menu_state *m, int face, int x, int y, const char *s,
                              uint8_t tr, uint8_t tg, uint8_t tb)
 {
@@ -278,7 +332,6 @@ static void free_3d_meshes(void)
     for (int i = 0; i < 28; i++) { free(g_3d.letters[i]); g_3d.letters[i] = NULL; }
     for (int i = 0; i < 4; i++) { free(g_3d.carousel[i]); g_3d.carousel[i] = NULL; }
     for (int i = 0; i < CAR_COUNT; i++) { free(g_3d.cars[i]); g_3d.cars[i] = NULL; }
-    free(g_3d.trophy); g_3d.trophy = NULL;
     g_3d.have_room = 0;
     g_3d.active = SCENE_NONE;
 }
@@ -309,10 +362,6 @@ static void ensure_3d_scene(enum scene_id need)
         rm3d_load_mlb("build/dec/LOGO1/LOGO.MLB");
         for (int i = 0; i < 4; i++)
             g_3d.carousel[i] = rm3d_load_mesh(main_obj_files[i], 0);
-    } else if (need == SCENE_TROPHY) {
-        rm3d_load_pal("build/dec/LOGO1/LOGO2.COL");
-        rm3d_load_mlb("build/dec/LOGO1/LOGO.MLB");
-        g_3d.trophy = rm3d_load_mesh("build/dec/LOGO1/A2OBJ.3DX", 0);
     } else if (need == SCENE_GARAGE) {
         rm3d_load_mlb("build/dec/MENU11/MAP1.MLB");
         g_3d.have_room = rm3d_load_room("build/dec/MENU11", 1, "build/dec/MENU11/MAP1.COL");
@@ -327,81 +376,90 @@ static void ensure_3d_scene(enum scene_id need)
 }
 
 /* ----------------------------------------------------------- page renderers */
+/* LOGO.MLB's second texture frame is the lit gold face and orange edge. */
+enum { LETTER_LIT = 0x8000 };
+
+/* Widths of LOGO1's A..Z, delete and enter models, in model units. */
+static const int letter_width[TABLE_ROWS * TABLE_COLS] = {
+    780, 712, 710, 712, 616, 600, 724,
+    688, 228, 398, 734, 582, 912, 682,
+    746, 700, 752, 704, 682, 678, 672,
+    748, 1116, 762, 772, 682, 800, 800
+};
+
+static void draw_driver_name(const menu_state *m)
+{
+    const int n = (int)strlen(m->draft);
+    if (!n) return;
+    float advance[NAME_LENGTH], total = 0;
+    for (int i = 0; i < n; i++) {
+        const int letter = m->draft[i] - 'A';
+        if (m->draft[i] == ' ') advance[i] = 420.0f;
+        else if (letter >= 0 && letter < KEY_COUNT && g_3d.ready && g_3d.letters[letter])
+            advance[i] = letter_width[letter] + 135.0f;
+        else {
+            /* Typed names can include digits, which have no 3D models. */
+            draw_text_tinted_centred(m, 0, 332, m->draft, 255, 200, 35);
+            return;
+        }
+        total += advance[i];
+    }
+
+    /* Fit even a twelve-letter name, keeping the baseline near the bottom. */
+    const float scale = fminf(0.102f, (CW - 32.0f) / total);
+    const float front = 448.0f / scale;
+    float x = -0.5f * total;
+    rm3d_clear();
+    rm3d_set_camera(0, -front - 219.0f, 0, (float)M_PI * 0.5f, 0, 0, 1.75f);
+    for (int i = 0; i < n; i++) {
+        if (m->draft[i] != ' ')
+            rm3d_draw_mesh(g_3d.letters[m->draft[i] - 'A'], x + advance[i] * 0.5f,
+                           0, -159.0f / scale, 0, 0, 0, LETTER_LIT);
+        x += advance[i];
+    }
+    rm3d_flush_to_rgba(g_canvas, CW, CH, 1);
+}
+
 static void draw_name_page(const menu_state *m)
 {
-    draw_bg(&m->bg_logo);
-    draw_spr_centred(m, 5, 8); /* Enter Your Name */
+    draw_bg(&m->bg_checks);
+    draw_spr_centred(m, 5, 4); /* Enter Your Name */
 
-    /* Name entry bar */
-    fill_rect(120, 66, 400, 38, 8, 16, 30, 210);
-    draw_border(120, 66, 400, 38, 2, 240, 190, 60);
-    char shown[NAME_LENGTH + 2];
-    snprintf(shown, sizeof shown, "%s%s", m->draft, ((int)(m->time * 2.5f) & 1) ? "_" : "");
-    if (m->draft[0] || ((int)(m->time * 2.5f) & 1))
-        draw_text_centred(m, 4, 67, shown, 0);
-    else
-        draw_text_tinted_centred(m, 2, 74, "TYPE OR SELECT LETTERS", 160, 185, 210);
-
-    /* Subtle dark backing panel behind the 3D letter table */
-    fill_rect(42, 114, 556, 252, 6, 12, 24, 155);
-    draw_border(42, 114, 556, 252, 1, 90, 130, 180);
-
-    /* Render real 3D letters from LOGO1.DAT in a 7x4 table, and align the highlight
-       box with the exact same perspective projection! */
-    const int sel_cell = m->row * TABLE_COLS + m->column;
-    const float cam_y = -5200.0f;
-    const float focal_scale = 1.55f;
-    const float focal = 256.0f * focal_scale;
-    const float cell_wx = 820.0f;
-    const float cell_wz = 660.0f;
-    const float base_wz = -140.0f;
-
-    /* Compute exact screen-space center of the selected letter's grid slot. */
-    const float sel_wx = (float)(m->column - 3) * cell_wx;
-    const float sel_wz = (float)(1.5f - m->row) * cell_wz + base_wz;
-    const float proj_k = focal / (-cam_y);
-    const int hx_c = 320 + (int)(sel_wx * proj_k);
-    const int hy_c = 200 - (int)(sel_wz * proj_k);
-    const int hw = 60, hh = 48;
-    fill_rect(hx_c - hw / 2, hy_c - hh / 2, hw, hh, 210, 150, 20, 105);
-    draw_border(hx_c - hw / 2, hy_c - hh / 2, hw, hh, 2, 255, 225, 85);
-
+    const int selected = m->row * TABLE_COLS + m->column;
     ensure_3d_scene(SCENE_LETTERS);
     if (g_3d.ready) {
         rm3d_clear();
-        rm3d_set_camera(0.0f, cam_y, 0.0f, (float)M_PI * 0.5f, 0.0f, 0.0f, focal_scale);
-        for (int r = 0; r < TABLE_ROWS; r++) {
-            for (int c = 0; c < TABLE_COLS; c++) {
-                const int cell = r * TABLE_COLS + c;
-                if (cell >= 28 || !g_3d.letters[cell]) continue;
-                const int selected = (cell == sel_cell);
-                const float wx = (float)(c - 3) * cell_wx;
-                const float wz = (float)(1.5f - r) * cell_wz + base_wz;
-                const float wy = selected ? -260.0f : 0.0f;
-                const float yaw = selected ? 0.25f * sinf(m->time * 3.2f) : 0.0f;
-                rm3d_draw_mesh(g_3d.letters[cell], wx, wy, wz, yaw, 0.0f, 0.0f, 0);
+        rm3d_set_camera(0, -5350, 0, (float)M_PI * 0.5f, 0, 0, 1.75f);
+        for (int row = 0; row < TABLE_ROWS; row++) {
+            /* Keep narrow keys on the grid, giving M and W extra room. */
+            float pitch[TABLE_COLS], x = 0;
+            for (int col = 0; col < TABLE_COLS; col++) {
+                pitch[col] = fmaxf(720, letter_width[row * TABLE_COLS + col]) + 90;
+                x -= pitch[col] * 0.5f;
+            }
+            const float z = 1160.0f - row * 695.0f;
+            for (int col = 0; col < TABLE_COLS; col++) {
+                const int i = row * TABLE_COLS + col;
+                const int lit = i == selected;
+                rm3d_draw_mesh(g_3d.letters[i], x + pitch[col] * 0.5f, lit ? -130.0f : 0, z,
+                               lit ? 0.14f * sinf(m->time * 3.2f) : 0, 0, 0, lit ? LETTER_LIT : 0);
+                x += pitch[col];
             }
         }
         rm3d_flush_to_rgba(g_canvas, CW, CH, 1);
     } else {
-        const int cw = 72, ch = 56;
-        const int gx0 = 68, gy0 = 128;
-        /* Fallback text table if LOGO1.DAT is absent */
-        for (int r = 0; r < TABLE_ROWS; r++) {
-            for (int c = 0; c < TABLE_COLS; c++) {
-                const int cell = r * TABLE_COLS + c;
-                const char *lbl = cell == DEL_CELL ? "DEL" : cell == ENTER_CELL ? "OK" : (char[]){ (char)('A' + cell), 0 };
-                const int selected = (cell == sel_cell);
-                draw_text_tinted(m, 2, gx0 + c * cw + 14, gy0 + r * ch + 18, lbl,
-                                 selected ? 255 : 220, selected ? 235 : 220, selected ? 100 : 220);
-            }
+        for (int i = 0; i < TABLE_ROWS * TABLE_COLS; i++) {
+            const char *label = i == DEL_CELL ? "DEL" : i == ENTER_CELL ? "OK" : (char[]){ (char)('A' + i), 0 };
+            const int x = 320 + (i % TABLE_COLS - 3) * 72 - rally_font_width(&m->fonts, 2, label, 1) / 2;
+            draw_text_tinted(m, 2, x, 94 + (i / TABLE_COLS) * 58, label,
+                             i == selected ? 255 : 160, i == selected ? 220 : 120, 45);
         }
     }
 
     if (m->save_error)
-        draw_text_tinted_centred(m, 2, 370, "COULD NOT SAVE NAME", 255, 110, 90);
+        draw_text_tinted_centred(m, 2, 350, "COULD NOT SAVE NAME", 255, 110, 90);
     else
-        draw_text_tinted_centred(m, 2, 372, "ARROWS MOVE   ENTER PICK   TAB SAVE", 200, 218, 240);
+        draw_driver_name(m);
 }
 
 static void draw_main_page(menu_state *m)
@@ -433,13 +491,8 @@ static void draw_main_page(menu_state *m)
     }
 
     /* Active item label sprite centered below the floating 3D objects */
-    if (m->main_item == 0) draw_spr_centred(m, 0, 294);
-    else if (m->main_item == 1) draw_spr_centred(m, 1, 294);
-    else if (m->main_item == 2) {
-        fill_rect(170, 294, 300, 42, 22, 32, 48, 220);
-        draw_border(170, 294, 300, 42, 2, 220, 175, 55);
-        draw_text_tinted_centred(m, 2, 304, "DRIVER NAME", 255, 210, 65);
-    } else if (m->main_item == 3) draw_spr_centred(m, 22, 294);
+    static const int labels[4] = { 0, 1, 2, 4 };
+    draw_spr_centred(m, labels[m->main_item], 294);
 
     /* Left / right chevron sprites */
     draw_spr(m, 136, 118, 290);
@@ -451,135 +504,151 @@ static void draw_main_page(menu_state *m)
         snprintf(tag, sizeof tag, "DRIVER: %s", m->name);
         draw_text_tinted_centred(m, 2, 346, tag, 235, 240, 250);
     }
-    draw_text_tinted_centred(m, 2, 372, "LEFT/RIGHT SELECT   ENTER OK   ESC QUIT", 180, 200, 225);
+    draw_text_tinted_centred(m, 2, 372, "LEFT/RIGHT SELECT  ENTER OK  ESC NAME", 180, 200, 225);
+}
+
+static void draw_settings_page(const menu_state *m)
+{
+    draw_bg(&m->bg_main);
+    draw_spr_centred(m, 40, 8); /* Game Settings */
+    fill_rect(52, 86, 536, 232, 6, 12, 22, 220);
+    draw_border(52, 86, 536, 232, 2, 210, 165, 55);
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        const int y = 110 + 54 * i;
+        const char *value = settings[i].text[m->choice[i]];
+        const int w = rally_font_width(&m->fonts, 2, value, 1);
+        if (i == m->setting) {
+            fill_rect(62, y - 10, 516, 40, 185, 130, 20, 140);
+            draw_border(62, y - 10, 516, 40, 2, 255, 215, 70);
+        }
+        draw_text_tinted(m, 2, 78, y, settings[i].label, 225, 235, 250);
+        draw_text_tinted(m, 2, 562 - w, y, value, 255, 225, 95);
+    }
+    draw_text_tinted_centred(m, 2, 338, "UP/DOWN SELECT   LEFT/RIGHT CHANGE", 200, 218, 240);
+    draw_text_tinted_centred(m, 2, 368, m->save_error ? "COULD NOT SAVE SETTINGS" :
+                             "ENTER SAVE   ESC CANCEL", 255, 225, 95);
+}
+
+/* MENU11/P_1.MCM's garage positions, centre first, then around the four bays. */
+static const struct { float x, y, yaw, centre; } garage_cars[CAR_COUNT] = {
+    {  -521, 1910, -0.50f,  0 },
+    { -1835,  510,  2.45f,  0 },
+    {   795,  510, -2.45f, 62 }, /* Kino's body extends from -695 to +818. */
+    {   795, 3310, -0.70f,  0 },
+    { -1835, 3310,  0.70f,  0 }
+};
+
+static void garage_camera(menu_state *m)
+{
+    const float duration = 0.85f;
+    const float x = garage_cars[m->car].x, y = garage_cars[m->car].y;
+    if (m->garage_target < 0) {
+        /* Enter already focused on the selected car. */
+        m->garage_entered = m->time;
+        m->garage_start = m->time - duration;
+        m->move_from = (garage_focus){ x, y, 0 };
+    } else if (m->garage_target != m->car) {
+        /* Start from the current view, including when reversing mid-move. */
+        m->move_from = m->focus;
+        m->garage_start = m->time;
+    }
+    m->garage_target = m->car;
+
+    const float t = fminf(1.0f, (m->time - m->garage_start) / duration);
+    const float u = t * t * (3.0f - 2.0f * t);
+    const float arc = 4.0f * u * (1.0f - u);
+    m->focus.x = m->move_from.x + (x - m->move_from.x) * u;
+    m->focus.y = m->move_from.y + (y - m->move_from.y) * u;
+    /* Rise over parked cars without accumulating height on repeated input. */
+    m->focus.lift = arc + m->move_from.lift * (1.0f - arc) * (1.0f - u);
+
+    /* The nearest wall is 1213 units from a bay. Keep the full orbit inside. */
+    const float angle = (m->time - m->garage_entered) * 0.42f;
+    const float radius = 1180.0f, height = 510.0f + 400.0f * m->focus.lift;
+    const float zoom = 1.29f - 0.29f * m->focus.lift;
+    rm3d_set_camera(m->focus.x - radius * cosf(angle), m->focus.y - radius * sinf(angle),
+                    height, angle, -atan2f(height + 65.0f, radius), 0.0f, zoom);
 }
 
 static void draw_garage_page(menu_state *m)
 {
-    draw_bg(&m->bg_garage);
-
+    draw_bg(&m->bg_checks);
     ensure_3d_scene(SCENE_GARAGE);
     if (g_3d.ready) {
         rm3d_clear();
-        /* Garage room from MENU11.DAT (cells 127..128 sit near the origin). */
-        rm3d_set_camera(0.0f, -2250.0f, 650.0f, (float)M_PI * 0.5f, -0.20f, 0.0f, 1.02f);
+        garage_camera(m);
         if (g_3d.have_room) rm3d_draw_room(127, 128);
-
-        /* All 5 cars displayed in the room: selected car front-and-center spinning,
-           the other 4 lined up behind in a semi-circle! */
         for (int i = 0; i < CAR_COUNT; i++) {
-            if (!g_3d.cars[i]) continue;
-            if (i == m->car) {
-                rm3d_draw_mesh(g_3d.cars[i], 0.0f, -150.0f, 0.0f,
-                               m->car_angle, 0.0f, 0.0f, -1);
-            } else {
-                const int slot = (i - m->car + CAR_COUNT) % CAR_COUNT - 1; /* 0..3 */
-                static const float bx[4] = { -1650.0f, -680.0f, 680.0f, 1650.0f };
-                static const float by[4] = {  1200.0f, 1750.0f, 1750.0f, 1200.0f };
-                static const float ba[4] = {  0.55f,   0.25f,  -0.25f, -0.55f };
-                rm3d_draw_mesh(g_3d.cars[i], bx[slot], by[slot], 0.0f,
-                               (float)M_PI + ba[slot], 0.0f, 0.0f, -1);
-            }
+            const float yaw = garage_cars[i].yaw, offset = garage_cars[i].centre;
+            rm3d_draw_mesh(g_3d.cars[i], garage_cars[i].x + offset * sinf(yaw),
+                           garage_cars[i].y - offset * cosf(yaw), 4.0f, yaw, 0.0f, 0.0f, -1);
         }
         rm3d_flush_to_rgba(g_canvas, CW, CH, g_3d.have_room ? 0 : 1);
     }
 
-    /* Dark bottom strip for thumbnails & spec plate */
-    fill_rect(0, 268, CW, 132, 6, 10, 18, 175);
-    draw_spr_centred(m, 7, 4); /* Car Selection */
+    draw_spr_centred(m, 7, 0); /* Car Selection */
+    draw_spr_centred(m, 94 + m->car, 348);
+}
 
-    /* Spec plate for the active car (sprites 94..98) */
-    draw_spr_centred(m, 94 + m->car, 274);
+static void select_track(menu_state *m, int track)
+{
+    m->track_sel = track;
+    m->track_changed = m->time;
+    if (track < m->track_first) m->track_first = track;
+    if (track >= m->track_first + TRACK_ROWS) m->track_first = track - TRACK_ROWS + 1;
+}
 
-    /* 5 car thumbnails across the bottom */
-    for (int i = 0; i < CAR_COUNT; i++) {
-        const int x = 14 + i * 124;
-        const int sel = (i == m->car);
-        const int spr = (sel ? 42 : 47) + i;
-        if (sel) {
-            fill_rect(x - 4, 320, 124, 58, 200, 145, 25, 90);
-            draw_border(x - 4, 320, 124, 58, 2, 255, 220, 75);
-        }
-        rally_blit_scaled(g_canvas, CW, CH, &m->sprites.sprite[spr], x, 324, 116, 50);
-    }
-
-    if (m->mode == CHAMPIONSHIP) {
-        char sub[48];
-        snprintf(sub, sizeof sub, "%s  -  %s", leagues[m->league].name, car_names[m->car]);
-        draw_text_tinted_centred(m, 2, 378, sub, 240, 215, 110);
-    } else {
-        draw_text_tinted_centred(m, 2, 378, "LEFT/RIGHT CAR   ENTER OK   ESC BACK", 190, 208, 232);
+/* Expand the badge silhouette behind the sprite to follow its curved top. */
+static void draw_track_frame(const rally_picture *badge, int x, int y)
+{
+    const int pad = 3;
+    for (int row = 0; row < badge->h; row++) {
+        const uint32_t *pixels = badge->pixels + (size_t)row * badge->w;
+        int left = 0, right = badge->w;
+        while (left < right && !(pixels[left] >> 24)) left++;
+        while (right > left && !(pixels[right - 1] >> 24)) right--;
+        if (left < right)
+            fill_rect(x + badge->ox + left - pad, y + badge->oy + row - pad,
+                      right - left + 2 * pad, 1 + 2 * pad, 255, 0, 0, 255);
     }
 }
 
 static void draw_tracks_page(const menu_state *m)
 {
     draw_bg(&m->bg_tracks);
-    draw_spr_centred(m, 10, 4); /* Track Selection */
+    draw_spr(m, 10, 8, 4);   /* Track Selection */
+    draw_spr(m, 86, 522, 8); /* SR logo */
 
-    /* Vertical list of 7 rally badges on the left side of the screen */
-    for (int i = 0; i < TRACK_COUNT; i++) {
-        const int sel = (i == m->track_sel);
-        const int x = sel ? 28 : 18;
-        const int y = 66 + i * 44;
-        const int spr = sel ? track_info[i].small_on : track_info[i].small_off;
-        if (sel) draw_border(x - 3, y - 3, 156, 46, 2, 255, 220, 75);
-        if (spr < m->sprites.count)
-            rally_blit_scaled(g_canvas, CW, CH, &m->sprites.sprite[spr], x, y, 150, 40);
+    for (int row = 0; row < TRACK_ROWS; row++) {
+        const int i = m->track_first + row;
+        const int selected = i == m->track_sel;
+        const int spr = selected ? track_info[i].small_on : track_info[i].small_off;
+        const int x = 34, y = 84 + row * 80;
+        if (selected && (int)(m->time - m->track_changed) % 2 == 0)
+            draw_track_frame(&m->sprites.sprite[spr], x, y);
+        draw_spr(m, spr, x, y);
     }
-
-    /* Right side (bigger side of screen): large preview picture + track info */
-    const int sel = m->track_sel;
-    fill_rect(206, 68, 412, 294, 8, 12, 22, 185);
-    draw_border(206, 68, 412, 294, 2, 235, 185, 65);
-    draw_spr(m, track_info[sel].preview, 224, 78);
-
-    char sub[64];
-    snprintf(sub, sizeof sub, "STAGE %d  -  %s", sel + 1, track_info[sel].name);
-    const int sw = rally_font_width(&m->fonts, 2, sub, 1);
-    draw_text_tinted(m, 2, 206 + (412 - sw) / 2, 330, sub, 255, 230, 120);
-
-    draw_text_tinted_centred(m, 2, 374, "UP/DOWN TRACK   ENTER RACE   ESC BACK", 200, 218, 240);
+    draw_spr(m, track_info[m->track_sel].preview, 240, 96);
 }
 
 static void draw_leagues_page(const menu_state *m)
 {
     draw_bg(&m->bg_leagues);
-    draw_spr_centred(m, 23, 6); /* League Selection */
+    draw_spr(m, 23, 8, 0); /* League Selection */
 
-    /* Vertical list of the 4 leagues on the left side */
     for (int i = 0; i < LEAGUE_COUNT; i++) {
-        const int sel = (i == m->league);
-        const int x = 44;
-        const int y = 84 + i * 68;
-        const int spr = (sel ? 28 : 32) + i;
-        if (sel) {
-            fill_rect(x - 10, y - 6, 304, 62, 16, 22, 36, 200);
-            draw_border(x - 10, y - 6, 304, 62, 2, 255, 215, 70);
-        } else {
-            fill_rect(x - 10, y - 6, 304, 62, 8, 12, 20, 125);
-        }
-        draw_spr(m, spr, x, y);
-        char info[48];
-        snprintf(info, sizeof info, "%d STAGES", leagues[i].count);
-        draw_text_tinted(m, 2, x + 152, y + 14, info, sel ? 255 : 190, sel ? 230 : 200, sel ? 110 : 215);
+        const int spr = (i == m->league ? 28 : 32) + i;
+        draw_spr(m, spr, 42, 66 + i * 80);
     }
 
-    /* Right side: rotating 3D trophy + selected league details */
-    fill_rect(368, 84, 246, 266, 8, 12, 22, 165);
-    draw_border(368, 84, 246, 266, 2, 210, 165, 55);
-    ensure_3d_scene(SCENE_TROPHY);
-    if (g_3d.ready && g_3d.trophy) {
-        rm3d_clear();
-        rm3d_set_camera(0.0f, -2150.0f, 180.0f, (float)M_PI * 0.5f, -0.10f, 0.0f, 1.0f);
-        rm3d_draw_mesh(g_3d.trophy, 1440.0f, 0.0f, 40.0f + 35.0f * sinf(m->time * 2.0f),
-                       m->time * 1.15f, 0.0f, 0.0f, 0);
-        rm3d_flush_to_rgba(g_canvas, CW, CH, 1);
+    /* Two columns in race order, with an unpaired final badge centred. */
+    const int count = leagues[m->league].count;
+    const int rows = (count + 1) / 2;
+    const int top = 232 - (64 + (rows - 1) * 76) / 2;
+    for (int i = 0; i < count; i++) {
+        const int x = (i == count - 1 && count % 2) ? 324 : 224 + (i % 2) * 200;
+        draw_spr(m, track_info[i].big_badge, x, top + (i / 2) * 76);
     }
-    draw_text_tinted(m, 2, 384, 294, leagues[m->league].name, 255, 225, 85);
-    draw_text_tinted(m, 2, 384, 320, leagues[m->league].desc, 220, 232, 245);
-
-    draw_text_tinted_centred(m, 2, 374, "UP/DOWN LEAGUE   ENTER GARAGE   ESC BACK", 200, 218, 240);
 }
 
 static void draw_report_page(const menu_state *m)
@@ -625,15 +694,16 @@ static void draw_report_page(const menu_state *m)
                              255, 225, 95);
 }
 
-static void draw_frame(menu_state *m)
+static void draw_frame(menu_state *m, enum page visible)
 {
     if (!m->assets_ready) {
         fill_rect(0, 0, CW, CH, 16, 25, 37, 255);
         return;
     }
-    switch (m->page) {
+    switch (visible) {
     case NAME:    draw_name_page(m);    break;
     case MAIN:    draw_main_page(m);    break;
+    case SETTINGS: draw_settings_page(m); break;
     case GARAGE:  draw_garage_page(m);  break;
     case TRACKS:  draw_tracks_page(m);  break;
     case LEAGUES: draw_leagues_page(m); break;
@@ -678,7 +748,7 @@ static void name_key(menu_state *m, SDL_Keycode key, int confirm)
     if (key == SDLK_TAB || (confirm && cell == ENTER_CELL)) {
         while (n && m->draft[n - 1] == ' ') m->draft[--n] = 0;
         if (!n) return;
-        m->save_error = !save_name(m->draft);
+        m->save_error = !save_line(profile, m->draft);
         if (!m->save_error) {
             memcpy(m->name, m->draft, sizeof m->name);
             m->page = MAIN;
@@ -704,10 +774,10 @@ static int menu_key(menu_state *m, SDL_Keycode key)
                          (key == SDLK_SPACE && m->page != NAME));
     if (key == SDLK_ESCAPE) {
         switch (m->page) {
-        case MAIN:    return -1;
+        case MAIN:    edit_name(m); break;
         case TRACKS:  m->page = GARAGE; break;
-        case GARAGE:  m->page = (m->mode == ARCADE) ? MAIN : LEAGUES; break;
-        case NAME:    if (m->name[0]) m->page = MAIN; else return -1; break;
+        case GARAGE:  m->page = (m->mode == CHAMPIONSHIP) ? LEAGUES : MAIN; break;
+        case NAME:    return -1;
         default:      m->page = MAIN; break;
         }
         return 0;
@@ -724,25 +794,32 @@ static int menu_key(menu_state *m, SDL_Keycode key)
             switch (m->main_item) {
             case 0: m->mode = ARCADE; m->page = GARAGE; break;
             case 1: m->mode = CHAMPIONSHIP; m->page = LEAGUES; break;
-            case 2: edit_name(m); break;
-            case 3: return -1;
+            case 2: m->mode = TIME_ATTACK; m->page = GARAGE; break;
+            case 3: edit_settings(m); break;
             }
         }
+        break;
+    case SETTINGS:
+        m->setting = wrap(m->setting, vert, SETTING_COUNT);
+        m->choice[m->setting] = wrap(m->choice[m->setting], horiz, settings[m->setting].count);
+        if (confirm) save_settings(m);
         break;
     case GARAGE:
         m->car = wrap(m->car, horiz, CAR_COUNT);
         if (confirm) {
-            if (m->mode == ARCADE) m->page = TRACKS;
-            else {
+            if (m->mode != CHAMPIONSHIP) {
+                m->page = TRACKS;
+                m->track_changed = m->time;
+            } else {
                 m->stage = 0;
                 memset(m->points, 0, sizeof m->points);
                 memset(m->entrants, 0, sizeof m->entrants);
-                return leagues[m->league].maps[0];
+                return track_info[0].map;
             }
         }
         break;
     case TRACKS:
-        m->track_sel = wrap(m->track_sel, vert, TRACK_COUNT);
+        if (vert) select_track(m, wrap(m->track_sel, vert, TRACK_COUNT));
         if (confirm) return track_info[m->track_sel].map;
         break;
     case LEAGUES:
@@ -752,7 +829,7 @@ static int menu_key(menu_state *m, SDL_Keycode key)
     case REPORT:
         if (confirm) {
             if (m->stage < leagues[m->league].count)
-                return leagues[m->league].maps[m->stage];
+                return track_info[m->stage].map;
             m->page = MAIN;
         }
         break;
@@ -777,7 +854,7 @@ static void apply_test_env(menu_state *m)
         }
     }
     if (getenv("OS_RALLY_CAR"))    m->car = wrap(atoi(getenv("OS_RALLY_CAR")), 0, CAR_COUNT);
-    if (getenv("OS_RALLY_TRACK"))  m->track_sel = wrap(atoi(getenv("OS_RALLY_TRACK")), 0, TRACK_COUNT);
+    if (getenv("OS_RALLY_TRACK"))  select_track(m, wrap(atoi(getenv("OS_RALLY_TRACK")), 0, TRACK_COUNT));
     if (getenv("OS_RALLY_LEAGUE")) m->league = wrap(atoi(getenv("OS_RALLY_LEAGUE")), 0, LEAGUE_COUNT);
 }
 
@@ -802,6 +879,7 @@ int rally_menu_run(SDL_Renderer *renderer)
     if (!renderer || !m) return 0;
 
     rally_assets_load(m);
+    m->time = m->track_changed = 0.0f;
     apply_test_env(m);
 
     g_3d.active = SCENE_NONE;
@@ -822,10 +900,15 @@ int rally_menu_run(SDL_Renderer *renderer)
     controls_start_back(SDLK_RETURN, SDLK_ESCAPE);
     const Uint32 started = SDL_GetTicks();
     int frame = 0;
+    enum page visible = m->page;
+    float brightness = 1.0f;
+    m->garage_target = -1;
     m->carousel_angle = (float)m->main_item * ((float)M_PI * 0.5f);
 
     for (;;) {
         frame++;
+        const float previous_time = m->time;
+        m->time = mshot ? (float)frame / 30.0f : (SDL_GetTicks() - started) / 1000.0f;
         if (mkeys) {
             const char *p = mkeys;
             while (p && *p) {
@@ -859,12 +942,19 @@ int rally_menu_run(SDL_Renderer *renderer)
             if (next > 0) { m->active = 1; SDL_DestroyTexture(tex); return next; }
         }
 
-        const float now = mshot ? (float)frame / 30.0f : (SDL_GetTicks() - started) / 1000.0f;
-        const float dt = now > m->time ? now - m->time : 1.0f / 60.0f;
-        m->time = now;
-        m->car_angle += dt * 0.65f;
-
-        draw_frame(m);
+        /* Input follows the requested page. Switch the picture only at black,
+           reversing the fade if the player backs out before the switch. */
+        const float fade = fminf(m->time - previous_time, 0.05f) / 0.20f;
+        if (visible != m->page) {
+            brightness = fmaxf(0, brightness - fade);
+            if (brightness == 0) visible = m->page;
+        } else {
+            brightness = fminf(1, brightness + fade);
+        }
+        if (visible != GARAGE) m->garage_target = -1;
+        draw_frame(m, visible);
+        if (brightness < 1)
+            fill_rect(0, 0, CW, CH, 0, 0, 0, (int)((1 - brightness) * 255 + 0.5f));
 
         if (mshot && frame >= shot_at) {
             write_ppm_rgba(shot_file, g_canvas, CW, CH);
@@ -886,12 +976,18 @@ int rally_menu_car(void)
     return m && m->active ? m->car : -1;
 }
 
+int rally_menu_time_attack(void)
+{
+    const menu_state *m = menu();
+    return m && m->active && m->mode == TIME_ATTACK;
+}
+
 void rally_menu_finish(const s2_result *results, int count)
 {
     menu_state *m = menu();
     if (!m || !m->active) return;
     m->active = 0;
-    if (m->mode == ARCADE) {
+    if (m->mode != CHAMPIONSHIP) {
         m->page = TRACKS;
     } else if (!count) {
         m->page = LEAGUES;

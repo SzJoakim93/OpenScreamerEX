@@ -1105,7 +1105,7 @@ static int s2_me;                          /* the player's car: 0 but against a 
 
 static void s2_ghost_name(char *out, size_t size, int track)
 {
-    snprintf(out, size, "REPLAYS/s2attack%d.rpl", track);          /* (os_fopen: the port's openscreamer.ghosts) */
+    snprintf(out, size, "REPLAYS/%sattack%d.rpl", os_game() == 3 ? "rally" : "s2", track);
 }
 
 /* before the cars are loaded: is there a ghost for this track, and which car is it */

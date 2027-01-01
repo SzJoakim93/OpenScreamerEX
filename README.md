@@ -33,8 +33,8 @@ The games' own files are read as they are; nothing has to be unpacked. At every 
 With more then one folder there, a first page asks which game to play (the last one chosen is lit);
 `-game 1`, `-game 2` or `-game 3` starts one straight away.
 
-**Screamer 2's music** was the CD's audio tracks. Put them in a folder `music` inside
-`screamer2`, one file a track, named by the track's number on the disc: `track_02.ogg`,
+**Music** was the CD's audio tracks. Put them in a folder `music` inside
+`screamer`, `screamer2` and `screamerrally`, one file a track, named by the track's number on the disc: `track_02.ogg`,
 `track_03.ogg` ... (`.ogg`, `.mp3` or `.wav`). Without them the game plays without music.
 
 ## Download
